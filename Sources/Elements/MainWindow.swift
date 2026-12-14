@@ -32,7 +32,7 @@ struct MainWindow: View {
             .navigationSplitViewColumnWidth(min: 150, ideal: 170, max: 220)
         } detail: {
             switch nav.value ?? .keyboard {
-            case .keyboard: Text("Keyboard").padding()
+            case .keyboard: KeyboardPage()
             case .mouse: Text("Mouse").padding()
             case .lighting: Text("Lighting").padding()
             case .general: GeneralPage()
