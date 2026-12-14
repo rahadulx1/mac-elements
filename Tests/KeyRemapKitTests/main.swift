@@ -2,6 +2,7 @@ import Foundation
 
 hidTests()
 ruleStoreTests()
+keyCatalogTests()
 
 if failures > 0 {
     print("FAILED: \(failures) failure(s)")
