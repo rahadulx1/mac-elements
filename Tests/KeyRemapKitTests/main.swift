@@ -1,6 +1,7 @@
 import Foundation
 
 hidTests()
+ruleStoreTests()
 
 if failures > 0 {
     print("FAILED: \(failures) failure(s)")
