@@ -9,10 +9,12 @@ struct MousePage: View {
             Section {
                 HStack(spacing: 6) {
                     Circle().fill(c.connected ? .green : .secondary).frame(width: 8, height: 8)
-                    Text(c.connected ? "G102 / G203 connected" : "Mouse not connected").foregroundStyle(.secondary)
+                    Text(c.connected ? "G102 / G203 connected (lighting and DPI button)" : "No G102 / G203 connected (lighting and DPI button)").foregroundStyle(.secondary)
                 }
             }
             Section("Buttons") {
+                Text("Middle, back and forward remaps work with any non-Apple mouse. The DPI button works only with a G102 / G203.")
+                    .font(.caption).foregroundStyle(.secondary)
                 if c.accessibilityNeeded {
                     HStack {
                         Text("Button remaps need Accessibility permission so Elements can send clicks and media keys.")
@@ -22,7 +24,7 @@ struct MousePage: View {
                     }
                 }
                 ForEach(MouseButton.allCases, id: \.self) { button in
-                    Picker(button.title, selection: Binding(
+                    Picker(button == .dpi ? "DPI (G102 / G203 only)" : button.title, selection: Binding(
                         get: { c.buttonMap.action(for: button) },
                         set: { c.setAction($0, for: button) })) {
                         ForEach(ButtonAction.allCases, id: \.self) { Text($0.title).tag($0) }

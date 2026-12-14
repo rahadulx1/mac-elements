@@ -21,23 +21,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 @main
 struct ElementsApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
-    @StateObject private var keys = KeyEngine.shared
-    @StateObject private var login = LaunchAtLogin.shared
-    @StateObject private var lights = LightingController.shared
 
     var body: some Scene {
         MenuBarExtra {
-            Toggle("Keyboard remap", isOn: Binding(get: { keys.enabled }, set: { keys.setEnabled($0) }))
-            Toggle("Mouse lights", isOn: Binding(get: { !lights.isOff }, set: { lights.setOff(!$0) }))
-            Divider()
-            Button("Open Elements…") { WindowController.shared.show() }
-                .keyboardShortcut(",")
-            Toggle("Launch at Login", isOn: $login.isEnabled)
-            Divider()
-            Button("Quit Elements") { NSApp.terminate(nil) }
-                .keyboardShortcut("q")
+            MenuPanel()
         } label: {
-            Image(systemName: keys.enabled ? "keyboard.fill" : "keyboard")
+            MenuBarLabel()
         }
+        .menuBarExtraStyle(.window)
     }
 }

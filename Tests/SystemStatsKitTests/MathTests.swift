@@ -1,0 +1,37 @@
+import Foundation
+@testable import SystemStatsKit
+
+func mathTests() {
+    test("cpuPercentFromTickDeltas") {
+        let a = CPUTicks(user: 100, system: 50, idle: 800, nice: 50)
+        let b = CPUTicks(user: 160, system: 70, idle: 860, nice: 60)
+        // busy delta = 60+20+10 = 90, total delta = 90 + 60 = 150
+        expectEqual(cpuPercent(from: a, to: b), 60.0)
+    }
+    test("cpuPercentNoElapsedTicksIsNil") {
+        let a = CPUTicks(user: 1, system: 1, idle: 1, nice: 1)
+        expectEqual(cpuPercent(from: a, to: a), nil)
+    }
+    test("memoryUsedMatchesActivityMonitorFormula") {
+        // (internal - purgeable + wired + compressor) * pageSize
+        expectEqual(usedMemoryBytes(internalPages: 1000, purgeablePages: 100, wiredPages: 200, compressedPages: 50, pageSize: 16384),
+                    UInt64(1150) * 16384)
+    }
+    test("memoryUsedNeverUnderflows") {
+        expectEqual(usedMemoryBytes(internalPages: 10, purgeablePages: 50, wiredPages: 0, compressedPages: 0, pageSize: 4096), 0)
+    }
+}
+
+func liveSamplerTests() {
+    test("liveSamplerReturnsSaneValues") {
+        let sampler = SystemSampler()
+        Thread.sleep(forTimeInterval: 0.6)
+        let s = sampler.sample()
+        let cpu = s.cpuPercent ?? -1
+        expect(cpu >= 0 && cpu <= 100, "cpu \(cpu)")
+        let used = s.memoryUsedBytes ?? 0, total = s.memoryTotalBytes ?? 0
+        expect(used > 0 && used < total, "memory \(used)/\(total)")
+        if let t = s.temperatureC { expect(t > 1 && t < 150, "temp \(t)") }
+        if let w = s.powerWatts { expect(w >= 0 && w < 1000, "power \(w)") }
+    }
+}

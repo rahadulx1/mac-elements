@@ -9,7 +9,13 @@ It's native Swift with no dependencies. The universal app is about 3.5 MB.
 
 ## Using it
 
-The menu bar icon turns key remapping on or off, toggles the mouse lights, opens the window, and sets Launch at Login.
+Click the menu bar icon for a small panel: key remapping on/off, mouse lights on/off, Launch at Login, and a **System** list
+(CPU usage, memory used, temperature, power). Tick any of them to show it in the menu bar next to the icon, e.g.
+`CPU 12%  RAM 5.1G  52°C  20W`. Stats are only sampled while something is ticked or the panel is open (about every 2 s).
+Temperature is the average of the CPU sensors; power is the whole-system draw from the SMC. A value shows `—` when your Mac doesn't expose it.
+
+Key remaps apply to every non-Apple keyboard (any brand, USB or Bluetooth) and mouse-button remaps work with any non-Apple mouse.
+Only the RGB lighting and the DPI button are specific to the Logitech G102 / G203.
 The window has four pages:
 
 - **Keyboard**: a table of rules (key -> action). Click a key to change it by pressing the new one, pick an action

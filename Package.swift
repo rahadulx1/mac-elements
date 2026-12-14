@@ -9,9 +9,11 @@ let package = Package(
     targets: [
         .target(name: "G102Kit"),
         .target(name: "KeyRemapKit"),
+        .target(name: "SystemStatsKit"),
         .executableTarget(name: "g102ctl", dependencies: ["G102Kit"]),
-        .executableTarget(name: "Elements", dependencies: ["G102Kit", "KeyRemapKit"]),
+        .executableTarget(name: "Elements", dependencies: ["G102Kit", "KeyRemapKit", "SystemStatsKit"]),
         .executableTarget(name: "G102KitTests", dependencies: ["G102Kit"], path: "Tests/G102KitTests"),
+        .executableTarget(name: "SystemStatsKitTests", dependencies: ["SystemStatsKit"], path: "Tests/SystemStatsKitTests"),
         .executableTarget(name: "KeyRemapKitTests", dependencies: ["KeyRemapKit"], path: "Tests/KeyRemapKitTests"),
     ],
     swiftLanguageModes: [.v5]
