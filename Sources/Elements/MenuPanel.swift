@@ -57,7 +57,6 @@ struct MenuBarLabel: View {
         let metrics = Metric.allCases.filter(stats.isSelected)
         guard !metrics.isEmpty else { return nil }
         let content = HStack(spacing: 8) {
-            Image(systemName: keys.enabled ? "keyboard.fill" : "keyboard")
             ForEach(metrics, id: \.self) { m in
                 HStack(spacing: 2) {
                     Image(systemName: m.symbolName)
