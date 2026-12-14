@@ -10,6 +10,7 @@ public struct CompiledRules: Equatable, Sendable {
     /// macOS virtual key code of a hidden trigger key -> the action the event tap performs.
     public var triggers: [Int64: KeyAction] = [:]
     public var eject: KeyAction?
+    public init() {}
 }
 
 public enum CompileError: Error, Equatable {
