@@ -3,6 +3,7 @@ import SwiftUI
 struct GeneralPage: View {
     @ObservedObject private var keys = KeyEngine.shared
     @ObservedObject private var login = LaunchAtLogin.shared
+    @ObservedObject private var lights = LightingController.shared
     @StateObject private var ax = Local(AXIsProcessTrusted())
 
     var body: some View {
@@ -15,6 +16,19 @@ struct GeneralPage: View {
                 permissionRow("Accessibility", granted: ax.value,
                               detail: "Needed for key and mouse-button remaps.",
                               url: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Input Monitoring")
+                        Text("Needed to control the mouse lighting.").font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    if lights.permissionNeeded {
+                        Button("Open Settings") { lights.openInputMonitoringSettings() }
+                        Button("Relaunch") { lights.relaunch() }
+                    } else {
+                        Label("Granted", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                    }
+                }
             }
             Section("About") {
                 Text("Elements \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev")")

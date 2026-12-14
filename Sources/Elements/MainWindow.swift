@@ -33,8 +33,8 @@ struct MainWindow: View {
         } detail: {
             switch nav.value ?? .keyboard {
             case .keyboard: KeyboardPage()
-            case .mouse: Text("Mouse").padding()
-            case .lighting: Text("Lighting").padding()
+            case .mouse: MousePage()
+            case .lighting: LightingPage()
             case .general: GeneralPage()
             }
         }
