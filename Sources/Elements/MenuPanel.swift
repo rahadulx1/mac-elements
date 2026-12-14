@@ -23,7 +23,7 @@ struct MenuPanel: View {
                     Text(StatsFormat.value(m, stats.snapshot)).monospacedDigit().foregroundStyle(.secondary)
                 }
             }
-            Text("Checked items are shown in the menu bar.").font(.caption2).foregroundStyle(.secondary)
+            Text("Checked items show in the menu bar with their icon.").font(.caption2).foregroundStyle(.secondary)
             Divider()
             Toggle("Launch at login", isOn: $login.isEnabled)
             HStack {
@@ -44,9 +44,14 @@ struct MenuBarLabel: View {
     @ObservedObject private var stats = StatsController.shared
 
     var body: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: 6) {
             Image(systemName: keys.enabled ? "keyboard.fill" : "keyboard")
-            if !stats.menuBarText.isEmpty { Text(stats.menuBarText).monospacedDigit() }
+            ForEach(Metric.allCases.filter(stats.isSelected), id: \.self) { m in
+                HStack(spacing: 2) {
+                    Image(systemName: m.symbolName)
+                    Text(StatsFormat.menuBarValue(m, stats.snapshot)).monospacedDigit()
+                }
+            }
         }
     }
 }

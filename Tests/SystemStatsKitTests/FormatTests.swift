@@ -18,18 +18,22 @@ func formatTests() {
         let empty = SystemSnapshot()
         for m in Metric.allCases { expectEqual(StatsFormat.value(m, empty), "—") }
     }
-    test("menuBarTextFollowsMetricOrderNotSelectionOrder") {
-        expectEqual(StatsFormat.menuBarText([.power, .cpu], s), "CPU 12%  20W")
-        expectEqual(StatsFormat.menuBarText([.memory, .temperature], s), "RAM 5.1G  52°C")
+    test("menuBarValuesAreCompact") {
+        expectEqual(StatsFormat.menuBarValue(.cpu, s), "12%")
+        expectEqual(StatsFormat.menuBarValue(.memory, s), "5.1G")
+        expectEqual(StatsFormat.menuBarValue(.temperature, s), "52°")
+        expectEqual(StatsFormat.menuBarValue(.power, s), "20W")
     }
-    test("menuBarTextEmptySelectionIsEmpty") {
-        expectEqual(StatsFormat.menuBarText([], s), "")
-    }
-    test("menuBarTextMissingValue") {
-        expectEqual(StatsFormat.menuBarText([.cpu, .power], SystemSnapshot()), "CPU —  —W")
+    test("menuBarValueMissingIsDash") {
+        for m in Metric.allCases { expectEqual(StatsFormat.menuBarValue(m, SystemSnapshot()), "—") }
     }
     test("powerDecimalsOnlyUnderTen") {
         s.powerWatts = 7.26
-        expectEqual(StatsFormat.menuBarText([.power], s), "7.3W")
+        expectEqual(StatsFormat.menuBarValue(.power, s), "7.3W")
+    }
+    test("everyMetricHasItsOwnIcon") {
+        let names = Metric.allCases.map(\.symbolName)
+        expect(names.allSatisfy { !$0.isEmpty })
+        expectEqual(Set(names).count, Metric.allCases.count)
     }
 }

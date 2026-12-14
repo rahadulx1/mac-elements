@@ -20,13 +20,19 @@ rm -f "${BINS[@]}"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
 cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 
-# A stable local identity (scripts/setup-signing.sh) keeps macOS permissions across rebuilds;
-# ad-hoc signing makes macOS treat every build as a new app.
-IDENTITY="Elements Local Signing"
-if security find-certificate -c "$IDENTITY" >/dev/null 2>&1; then
-    codesign --force --deep --options runtime --sign "$IDENTITY" "$APP"
+# A stable local identity keeps macOS permissions (Accessibility, Input Monitoring) across rebuilds;
+# ad-hoc signing makes macOS treat every build as a different app, so stale permission entries stop working.
+# Prefers "Elements Local Signing" (scripts/setup-signing.sh); falls back to the local certificates made for the
+# earlier Make Magic / G102 Lights apps if present.
+IDENTITY=""
+for NAME in "Elements Local Signing" "Make Magic Local Signing" "G102 Lights Local Signing"; do
+    if security find-certificate -c "$NAME" >/dev/null 2>&1; then IDENTITY="$NAME"; break; fi
+done
+if [[ -n "$IDENTITY" ]]; then
+    echo "Signing with \"$IDENTITY\""
+    codesign --force --deep --sign "$IDENTITY" "$APP"
 else
-    echo "warning: \"$IDENTITY\" not found; signing ad hoc (run scripts/setup-signing.sh to keep permissions across rebuilds)"
+    echo "warning: no local signing certificate found; signing ad hoc (run scripts/setup-signing.sh)"
     codesign --force --deep --sign - "$APP"
 fi
 echo "Built $APP ($(du -sh "$APP" | cut -f1))"

@@ -19,8 +19,6 @@ final class StatsController: ObservableObject {
         updateTimer()
     }
 
-    var menuBarText: String { StatsFormat.menuBarText(selected, snapshot) }
-
     func isSelected(_ m: Metric) -> Bool { selected.contains(m) }
 
     func setSelected(_ m: Metric, _ on: Bool) {

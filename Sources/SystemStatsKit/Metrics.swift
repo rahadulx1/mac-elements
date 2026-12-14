@@ -3,6 +3,16 @@ import Foundation
 public enum Metric: String, CaseIterable, Codable, Sendable {
     case cpu, memory, temperature, power
 
+    /// SF Symbol shown in the menu bar in place of a text label.
+    public var symbolName: String {
+        switch self {
+        case .cpu: return "cpu"
+        case .memory: return "memorychip"
+        case .temperature: return "thermometer.medium"
+        case .power: return "bolt.fill"
+        }
+    }
+
     public var title: String {
         switch self {
         case .cpu: return "CPU usage"
@@ -41,20 +51,18 @@ public enum StatsFormat {
         }
     }
 
-    /// Compact form for the menu bar, e.g. "CPU 12%  RAM 5.1G  52°C  20W". Order follows `Metric.allCases`.
-    public static func menuBarText(_ selected: Set<Metric>, _ s: SystemSnapshot) -> String {
-        Metric.allCases.filter(selected.contains).map { m -> String in
-            switch m {
-            case .cpu:
-                return "CPU " + (s.cpuPercent.map { "\(Int($0.rounded()))%" } ?? dash)
-            case .memory:
-                return "RAM " + (s.memoryUsedBytes.map { String(format: "%.1fG", Double($0) / gib) } ?? dash)
-            case .temperature:
-                return (s.temperatureC.map { "\(Int($0.rounded()))" } ?? dash) + "°C"
-            case .power:
-                guard let w = s.powerWatts else { return dash + "W" }
-                return String(format: w >= 10 ? "%.0fW" : "%.1fW", w)
-            }
-        }.joined(separator: "  ")
+    /// Compact value for the menu bar, shown next to the metric's icon, e.g. "12%", "5.1G", "52°", "20W".
+    public static func menuBarValue(_ m: Metric, _ s: SystemSnapshot) -> String {
+        switch m {
+        case .cpu:
+            return s.cpuPercent.map { "\(Int($0.rounded()))%" } ?? dash
+        case .memory:
+            return s.memoryUsedBytes.map { String(format: "%.1fG", Double($0) / gib) } ?? dash
+        case .temperature:
+            return s.temperatureC.map { "\(Int($0.rounded()))°" } ?? dash
+        case .power:
+            guard let w = s.powerWatts else { return dash }
+            return String(format: w >= 10 ? "%.0fW" : "%.1fW", w)
+        }
     }
 }
