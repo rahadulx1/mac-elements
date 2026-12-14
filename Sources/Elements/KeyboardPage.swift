@@ -20,6 +20,7 @@ struct KeyboardPage: View {
             List {
                 ForEach($engine.rules.rules) { $rule in
                     RuleRow(rule: $rule, capture: capture) {
+                        capture.end()
                         engine.rules.rules.removeAll { $0.id == rule.id }
                     }
                 }
@@ -43,7 +44,7 @@ struct KeyboardPage: View {
         .onDisappear { capture.end() }
         .confirmationDialog("Reset all keyboard rules to the Make Magic defaults?",
                             isPresented: $confirmReset.value) {
-            Button("Reset", role: .destructive) { engine.resetToDefaults() }
+            Button("Reset", role: .destructive) { capture.end(); engine.resetToDefaults() }
         }
     }
 

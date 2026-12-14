@@ -15,6 +15,8 @@ final class KeyCapture: ObservableObject {
     @Published private(set) var capturing = false
     @Published private(set) var hint: String?
     private var monitor: Any?
+    private var resignObserver: Any?
+    private var didSuspend = false
     private var mode = Mode.key
     private var completion: ((CaptureResult) -> Void)?
 
@@ -24,7 +26,14 @@ final class KeyCapture: ObservableObject {
         self.completion = completion
         hint = mode == .key ? "Press the key… (Esc to cancel)" : "Press the shortcut… (Esc to cancel)"
         capturing = true
-        KeyEngine.shared.suspendForCapture()
+        // Recording which physical key to remap needs remapping paused (Win must read as Win, not Option).
+        // Recording a shortcut to send must not pause it: the user types the modifiers they mean.
+        didSuspend = mode == .key
+        if didSuspend { KeyEngine.shared.suspendForCapture() }
+        // Never stay suspended once the user leaves the app: the monitor only sees our own events.
+        resignObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didResignActiveNotification, object: nil, queue: .main
+        ) { [weak self] _ in MainActor.assumeIsolated { self?.end() } }
         monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .flagsChanged]) { [weak self] event in
             MainActor.assumeIsolated { self?.handle(event) ?? event }
         }
@@ -33,11 +42,14 @@ final class KeyCapture: ObservableObject {
     func end() {
         if let m = monitor { NSEvent.removeMonitor(m) }
         monitor = nil
+        if let o = resignObserver { NotificationCenter.default.removeObserver(o) }
+        resignObserver = nil
         completion = nil
         hint = nil
         if capturing {
             capturing = false
-            KeyEngine.shared.resumeAfterCapture()
+            if didSuspend { KeyEngine.shared.resumeAfterCapture() }
+            didSuspend = false
         }
     }
 

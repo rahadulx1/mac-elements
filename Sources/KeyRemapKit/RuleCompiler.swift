@@ -18,6 +18,8 @@ public enum CompileError: Error, Equatable {
     case tooManyTriggeredActions(max: Int)
     case invalidEjectAction
     case duplicateEject
+    /// A rule targets F13-F20, which are reserved for routing tap-handled actions.
+    case reservedTriggerKey
 }
 
 /// Hidden keys (F13-F20) that tap-handled actions are routed through.
@@ -37,7 +39,10 @@ public func compile(_ rules: [Rule]) throws -> CompiledRules {
     func destination(for action: KeyAction) throws -> HIDUsage {
         switch action {
         case .key(let u), .media(let u):
+            if TriggerKeys.all.contains(where: { $0.usage == u }) { throw CompileError.reservedTriggerKey }
             return u
+        case .combo(let keyCode, _) where TriggerKeys.all.contains(where: { $0.keyCode == Int64(keyCode) }):
+            throw CompileError.reservedTriggerKey
         default:
             if let i = triggerIndex[action] { return TriggerKeys.all[i].usage }
             let i = triggerIndex.count

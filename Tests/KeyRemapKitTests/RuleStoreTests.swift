@@ -36,4 +36,22 @@ func ruleStoreTests() {
         expectEqual(rules.filter { $0.scope == .apple }.count, 2)
         expectEqual(rules.count, 19)
     }
+
+    test("uncompilableRulesFallBackToDefaults") {
+        let url = tempURL()
+        let store = RuleStore(url: url)
+        let f1 = Rule(source: .key(HID.keyboard(0x3A)), action: .lockScreen, scope: .nonApple)
+        try store.save(RuleSet(rules: [f1, f1]))
+        expectEqual(store.load().rules.count, RuleSet.defaults.rules.count)
+        expect(FileManager.default.fileExists(atPath: url.appendingPathExtension("bak").path), "bad file kept as .bak")
+    }
+    test("updateRuleById") {
+        var set = RuleSet.defaults
+        let id = set.rules[2].id
+        expect(set.updateRule(id) { $0.action = .disabled })
+        expectEqual(set.rules[2].action, .disabled)
+        let before = set
+        expect(!set.updateRule(UUID()) { $0.action = .disabled })
+        expectEqual(set, before)
+    }
 }

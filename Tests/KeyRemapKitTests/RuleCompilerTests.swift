@@ -65,4 +65,15 @@ func ruleCompilerTests() {
     test("selfMappingSkipped") {
         expectEqual(try compile([rule(0x04, .key(k(0x04)))]).nonApple, [])
     }
+
+    test("triggerKeysAreReserved") {
+        var threw = false
+        do { _ = try compile([rule(0x39, .key(k(0x68)))]) }   // Caps Lock -> F13 would fire Lock screen
+        catch { threw = true; expectEqual(error as? CompileError, .reservedTriggerKey) }
+        expect(threw, "key -> F13 must be rejected")
+        threw = false
+        do { _ = try compile([rule(0x04, .combo(keyCode: 105, modifiers: []))]) } // would re-trigger our own tap
+        catch { threw = true; expectEqual(error as? CompileError, .reservedTriggerKey) }
+        expect(threw, "combo with a trigger key code must be rejected")
+    }
 }

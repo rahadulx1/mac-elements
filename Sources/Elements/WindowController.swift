@@ -26,6 +26,7 @@ final class WindowController: NSObject, NSWindowDelegate {
 
     func windowWillClose(_ notification: Notification) {
         window?.contentView = nil
+        KeyEngine.shared.resumeAfterCapture() // a capture in progress must never outlive the window
         DispatchQueue.main.async { self.window = nil }
     }
 }

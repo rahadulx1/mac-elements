@@ -9,10 +9,11 @@ public struct RuleStore {
             .appendingPathComponent("Elements/keyboard-rules.json")
     }
 
-    /// Missing file -> defaults. Unreadable file -> kept as `<name>.bak`, defaults returned.
+    /// Missing file -> defaults. Unreadable or uncompilable file -> kept as `<name>.bak`, defaults returned.
     public func load() -> RuleSet {
         guard let data = try? Data(contentsOf: url) else { return .defaults }
-        if let set = try? JSONDecoder().decode(RuleSet.self, from: data) { return set }
+        // A set that decodes but can't compile would leave the keyboard unmapped, so treat it as corrupt too.
+        if let set = try? JSONDecoder().decode(RuleSet.self, from: data), (try? compile(set.rules)) != nil { return set }
         let bak = url.appendingPathExtension("bak")
         try? FileManager.default.removeItem(at: bak)
         try? FileManager.default.moveItem(at: url, to: bak)

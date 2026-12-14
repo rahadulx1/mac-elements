@@ -1,3 +1,5 @@
+import Foundation
+
 public struct RuleSet: Codable, Equatable, Sendable {
     public var version: Int
     public var rules: [Rule]
@@ -5,6 +7,14 @@ public struct RuleSet: Codable, Equatable, Sendable {
     public init(version: Int = 1, rules: [Rule]) {
         self.version = version
         self.rules = rules
+    }
+
+    /// Changes one rule by id. Returns false (and changes nothing) when the rule no longer exists.
+    @discardableResult
+    public mutating func updateRule(_ id: UUID, _ change: (inout Rule) -> Void) -> Bool {
+        guard let i = rules.firstIndex(where: { $0.id == id }) else { return false }
+        change(&rules[i])
+        return true
     }
 
     /// The Make Magic layout.

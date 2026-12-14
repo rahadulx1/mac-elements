@@ -57,8 +57,8 @@ final class KeyEngine: ObservableObject {
     @Published var rules: RuleSet {
         didSet {
             guard rules != oldValue else { return }
-            try? store.save(rules)
             recompile()
+            if ruleError == nil { try? store.save(rules) } // never persist a set that can't compile
         }
     }
     @Published private(set) var enabled: Bool
@@ -99,7 +99,7 @@ final class KeyEngine: ObservableObject {
 
     /// Pause all remapping while the editor records a key, so the key reads as physically pressed.
     func suspendForCapture() { suspended = true; applyState() }
-    func resumeAfterCapture() { suspended = false; applyState() }
+    func resumeAfterCapture() { guard suspended else { return }; suspended = false; applyState() }
 
     func resetToDefaults() { rules = .defaults }
 
@@ -226,6 +226,7 @@ final class KeyEngine: ObservableObject {
         case .tooManyTriggeredActions(let max): return "At most \(max) different shortcuts or system actions can be used at once."
         case .invalidEjectAction: return "Eject can only lock the screen, open Mission Control or Launchpad, send a shortcut, or do nothing."
         case .duplicateEject: return "Only one rule can use the Eject key."
+        case .reservedTriggerKey: return "F13-F20 are reserved for Elements' own shortcuts and can't be used as a target."
         }
     }
 }

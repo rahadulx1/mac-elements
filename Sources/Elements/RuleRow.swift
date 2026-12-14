@@ -32,8 +32,9 @@ struct RuleRow: View {
             Text("Eject (Apple)")
         case .key(let usage):
             Button(KeyCatalog.name(for: usage)) {
+                let id = rule.id // write by id: the row may be deleted before a key is pressed
                 capture.begin(.key) { result in
-                    if case .key(let k) = result { rule.source = .key(k.usage) }
+                    if case .key(let k) = result { KeyEngine.shared.rules.updateRule(id) { $0.source = .key(k.usage) } }
                 }
             }
             .help("Click, then press the key to change it")
@@ -47,14 +48,15 @@ struct RuleRow: View {
             }
             Divider()
             Menu("Another key") {
-                ForEach(KeyCatalog.keys, id: \.usage) { k in
+                ForEach(KeyCatalog.keys.filter { !TriggerKeys.all.map(\.usage).contains($0.usage) }, id: \.usage) { k in
                     Button(k.name) { rule.action = .key(k.usage) }
                 }
             }
             Button("Shortcut…") {
+                let id = rule.id
                 capture.begin(.shortcut) { result in
                     if case .shortcut(let code, let mods) = result {
-                        rule.action = .combo(keyCode: code, modifiers: mods)
+                        KeyEngine.shared.rules.updateRule(id) { $0.action = .combo(keyCode: code, modifiers: mods) }
                     }
                 }
             }
