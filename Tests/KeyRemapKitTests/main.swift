@@ -5,6 +5,7 @@ ruleStoreTests()
 keyCatalogTests()
 ruleCompilerTests()
 hidUtilTests()
+actionRunnerTests()
 
 if failures > 0 {
     print("FAILED: \(failures) failure(s)")
