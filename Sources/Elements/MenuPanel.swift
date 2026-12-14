@@ -39,19 +39,39 @@ struct MenuPanel: View {
     }
 }
 
+/// MenuBarExtra draws only one icon and one text from a multi-view label, so with stats selected the whole
+/// label is rendered into a single template image (macOS tints it for light/dark menu bars).
 struct MenuBarLabel: View {
     @ObservedObject private var keys = KeyEngine.shared
     @ObservedObject private var stats = StatsController.shared
 
     var body: some View {
-        HStack(spacing: 6) {
+        if let image = renderedImage() {
+            Image(nsImage: image)
+        } else {
             Image(systemName: keys.enabled ? "keyboard.fill" : "keyboard")
-            ForEach(Metric.allCases.filter(stats.isSelected), id: \.self) { m in
+        }
+    }
+
+    private func renderedImage() -> NSImage? {
+        let metrics = Metric.allCases.filter(stats.isSelected)
+        guard !metrics.isEmpty else { return nil }
+        let content = HStack(spacing: 8) {
+            Image(systemName: keys.enabled ? "keyboard.fill" : "keyboard")
+            ForEach(metrics, id: \.self) { m in
                 HStack(spacing: 2) {
                     Image(systemName: m.symbolName)
                     Text(StatsFormat.menuBarValue(m, stats.snapshot)).monospacedDigit()
                 }
             }
         }
+        .font(.system(size: 13, weight: .medium))
+        .foregroundStyle(.black)
+        .fixedSize()
+        let renderer = ImageRenderer(content: content)
+        renderer.scale = NSScreen.main?.backingScaleFactor ?? 2
+        guard let image = renderer.nsImage else { return nil }
+        image.isTemplate = true
+        return image
     }
 }
