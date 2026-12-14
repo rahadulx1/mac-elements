@@ -5,6 +5,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
         KeyEngine.shared.start()
+        let args = CommandLine.arguments
+        if let i = args.firstIndex(of: "--screenshots"), i + 1 < args.count {
+            _ = LightingController.shared
+            ScreenshotExporter.run(into: args[i + 1])
+            return
+        }
         _ = LightingController.shared
         if !UserDefaults.standard.bool(forKey: "didShowWindow") {
             UserDefaults.standard.set(true, forKey: "didShowWindow")

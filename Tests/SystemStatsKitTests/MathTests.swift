@@ -25,8 +25,13 @@ func mathTests() {
 func liveSamplerTests() {
     test("liveSamplerReturnsSaneValues") {
         let sampler = SystemSampler()
-        Thread.sleep(forTimeInterval: 0.6)
-        let s = sampler.sample()
+        // CPU needs elapsed ticks between two samples; "no value yet" (nil) is valid, so retry a few times.
+        var s = SystemSnapshot()
+        for _ in 0..<5 {
+            Thread.sleep(forTimeInterval: 0.6)
+            s = sampler.sample()
+            if s.cpuPercent != nil { break }
+        }
         let cpu = s.cpuPercent ?? -1
         expect(cpu >= 0 && cpu <= 100, "cpu \(cpu)")
         let used = s.memoryUsedBytes ?? 0, total = s.memoryTotalBytes ?? 0

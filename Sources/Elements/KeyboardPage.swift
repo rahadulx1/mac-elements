@@ -9,7 +9,7 @@ struct KeyboardPage: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             header
-            if engine.needsAccessibility { accessibilityBox }
+            if engine.needsAccessibility && !ScreenshotExporter.isRunning { accessibilityBox }
             if let e = engine.ruleError {
                 Label(e, systemImage: "exclamationmark.triangle.fill").font(.callout).foregroundStyle(.red)
             }

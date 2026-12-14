@@ -5,6 +5,7 @@ Services:
 VendorID ProductID LocationID UsagePage Usage RegistryID  Transport Class Product UserClass Built-In
 0x258a   0x2a      0x1100000  1         6     0x100026075 USB       AppleUserHIDEventService Gaming KB AppleUserHIDEventDriver 0
 0x5ac    0x24f     0x1400000  1         6     0x100000111 USB       AppleUserHIDEventService Magic Keyboard AppleUserHIDEventDriver 0
+0x46d    0xc092    0x2340000  1         6     0x100004530 USB       AppleUserHIDEventService G102 LIGHTSYNC Gaming Mouse AppleUserHIDEventDriver 0
 0x5ac    0x341     0x0        1         6     0x100000222 SPI       AppleUserHIDEventService Apple Internal Keyboard / Trackpad AppleUserHIDEventDriver 1
 
 Devices:
@@ -26,6 +27,14 @@ func hidUtilTests() {
     }
     test("builtInKeyboardExcluded") {
         expect(!HIDUtil.parseKeyboards(fixture).contains { $0.name.contains("Internal") })
+    }
+    test("miceThatExposeAKeyboardInterfaceAreIgnored") {
+        expect(!HIDUtil.parseKeyboards(fixture).contains { $0.name.contains("Mouse") })
+    }
+    test("keyboardMouseCombosAreKept") {
+        let combo = "0x46d    0xc52b    0x1  1  6  0x1  USB  AppleUserHIDEventService Logitech Keyboard and Mouse Combo AppleUserHIDEventDriver 0"
+        let kbs = HIDUtil.parseKeyboards(fixture.replacingOccurrences(of: "Devices:", with: combo + "\n\nDevices:"))
+        expect(kbs.contains { $0.name.contains("Combo") })
     }
     test("devicesSectionIgnored") {
         expect(!HIDUtil.parseKeyboards(fixture).contains { $0.name.contains("Ghost") })

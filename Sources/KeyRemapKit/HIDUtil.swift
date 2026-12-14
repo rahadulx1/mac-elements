@@ -43,6 +43,9 @@ public enum HIDUtil {
             seen.insert(key)
             var name = cols.count > 10 ? cols[8..<(cols.count - 2)].joined(separator: " ") : "Keyboard"
             if isApple && name == "Keyboard" { name = "Apple Keyboard" }
+            // Mice (e.g. the G102) expose a keyboard-type HID interface too; they aren't keyboards.
+            let lower = name.lowercased()
+            if lower.contains("mouse") && !lower.contains("keyboard") { seen.remove(key); continue }
             result.append(Keyboard(vendor: vendor, product: product, name: name, isApple: isApple))
         }
         return result

@@ -22,7 +22,11 @@ enum Page: String, CaseIterable, Identifiable {
 }
 
 struct MainWindow: View {
-    @StateObject private var nav = Local<Page?>(.keyboard)
+    @StateObject private var nav: Local<Page?>
+
+    init(initialPage: Page = .keyboard) {
+        _nav = StateObject(wrappedValue: Local<Page?>(initialPage))
+    }
 
     var body: some View {
         NavigationSplitView {
