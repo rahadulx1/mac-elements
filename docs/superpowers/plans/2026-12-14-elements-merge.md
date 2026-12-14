@@ -4,13 +4,13 @@
 
 **Goal:** One lightweight native macOS app (`Elements`) that merges Make Magic (PC->Mac key layout) and G102 Lights (RGB + mouse buttons), with a settings window and an editable key-remap table.
 
-**Architecture:** New SwiftPM package at `/Users/rahadul/Documents/mac-elements/elements`. `G102Kit` is copied unchanged from `logi-rgb`. A new `KeyRemapKit` library holds all testable key-remap logic (rule model, compiler to `hidutil` pairs + trigger-key table, hidutil runner/parser, key catalog, action runner). The `Elements` app target holds the engine (hidutil + event tap + device watching), the ported G102 controller/button remapper, and SwiftUI pages. The window is an AppKit `NSWindow` created on demand (not a SwiftUI `Window` scene, which auto-opens at launch on macOS 14); the menu bar item is a SwiftUI `MenuBarExtra`.
+**Architecture:** New SwiftPM package at `.`. `G102Kit` is copied unchanged from `logi-rgb`. A new `KeyRemapKit` library holds all testable key-remap logic (rule model, compiler to `hidutil` pairs + trigger-key table, hidutil runner/parser, key catalog, action runner). The `Elements` app target holds the engine (hidutil + event tap + device watching), the ported G102 controller/button remapper, and SwiftUI pages. The window is an AppKit `NSWindow` created on demand (not a SwiftUI `Window` scene, which auto-opens at launch on macOS 14); the menu bar item is a SwiftUI `MenuBarExtra`.
 
 **Tech Stack:** Swift 6.4 toolchain with `swiftLanguageModes: [.v5]`, SwiftUI + AppKit, IOKit HID, `hidutil`, CGEventTap, SMAppService. No third-party dependencies. Command Line Tools only (no XCTest).
 
 **Spec:** `docs/superpowers/specs/2026-12-14-elements-merge-design.md`
 
-**Source projects (read-only, leave untouched):** `/Users/rahadul/Documents/mac-elements/make-magic` (`Sources/main.swift`), `/Users/rahadul/Documents/mac-elements/logi-rgb`.
+**Source projects (read-only, leave untouched):** `../make-magic` (`Sources/main.swift`), `../logi-rgb`.
 
 ## Global Constraints
 
@@ -80,7 +80,7 @@ elements/
 **Interfaces:**
 - Produces: `public typealias HIDUsage = UInt64`; `public enum HID { static func keyboard(_ usage: UInt64) -> HIDUsage; static func consumer(_ usage: UInt64) -> HIDUsage }` (keyboard page `0x7_0000_0000 | usage`, consumer page `0xC_0000_0000 | usage`). Test harness functions `test(_:_:)`, `expect(_:_:)`, `expectEqual(_:_:)` (same as `Tests/G102KitTests/Harness.swift`).
 
-- [ ] **Step 1:** In `/Users/rahadul/Documents/mac-elements/elements`, run `git init`; copy the G102Kit sources, g102ctl, G102KitTests and LICENSE with `cp -R`; `.gitignore` = `.build/`, `build/`, `.DS_Store`, `.remember/`, `.superpowers/`.
+- [ ] **Step 1:** In `.`, run `git init`; copy the G102Kit sources, g102ctl, G102KitTests and LICENSE with `cp -R`; `.gitignore` = `.build/`, `build/`, `.DS_Store`, `.remember/`, `.superpowers/`.
 - [ ] **Step 2:** Write `Package.swift` (tools 6.0, macOS 14, `swiftLanguageModes: [.v5]`) with targets: library `G102Kit`, library `KeyRemapKit`, executable `g102ctl` (G102Kit), executable `Elements` (G102Kit, KeyRemapKit), executable `G102KitTests` (path `Tests/G102KitTests`), executable `KeyRemapKitTests` (path `Tests/KeyRemapKitTests`, deps KeyRemapKit). Include the comment about Command Line Tools lacking XCTest.
 - [ ] **Step 3:** Add `HID.swift`; copy `Harness.swift` into `Tests/KeyRemapKitTests`; `main.swift` there calls `hidTests()` and prints `All tests passed` / exits 1 on failures (same shape as the G102 runner). Add `hidTests()` in `HIDTests.swift` with test `hidUsageHelpers`: `expectEqual(HID.keyboard(0xE3), 0x7_0000_00E3)`, `expectEqual(HID.consumer(0xCD), 0xC_0000_00CD)`.
 - [ ] **Step 4:** Placeholder `ElementsApp.swift`: `@main struct ElementsApp: App` with a `MenuBarExtra("Elements", systemImage: "keyboard") { Button("Quit") { NSApp.terminate(nil) } }`.
