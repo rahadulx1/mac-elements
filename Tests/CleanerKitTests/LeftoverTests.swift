@@ -64,7 +64,7 @@ func leftoverTests() {
         let items = Scanner.scan(.leftovers, lctx(h, installed: ["com.foo.app"]))
         let got = Set(items.flatMap { $0.paths.map(\.path) })
         let want = Set(["Application Support/net.gone.tool", "Preferences/net.gone.tool.plist",
-                        "Caches/net.gone.tool", "Saved Application State/net.gone.tool.savedState",
+                        "Saved Application State/net.gone.tool.savedState",
                         "Containers/net.gone.tool", "HTTPStorages/net.gone.tool", "WebKit/net.gone.tool"]
             .map { (l/$0).path })
         expectEqual(got, want)
@@ -81,18 +81,18 @@ func leftoverTests() {
     test("leftoverContainersNeedFullDiskAccess") {
         let h = FakeHome(); defer { h.cleanup() }
         h.file("Library/Containers/net.gone.tool/Data/x", bytes: 10)
-        h.file("Library/Caches/net.gone.tool/x", bytes: 10)
+        h.file("Library/WebKit/net.gone.tool/x", bytes: 10)
         let items = Catalog.items(.leftovers, lctx(h, installed: ["com.foo.app"], fda: false))
-        expectEqual(items.flatMap { $0.paths.map(\.path) }, [(h.home/"Library/Caches/net.gone.tool").path])
+        expectEqual(items.flatMap { $0.paths.map(\.path) }, [(h.home/"Library/WebKit/net.gone.tool").path])
     }
     test("leftoverSkipsRunning") {
         let h = FakeHome(); defer { h.cleanup() }
         h.file("Library/Application Support/net.gone.tool/x", bytes: 10)
-        h.file("Library/Caches/net.gone.tool.helper/x", bytes: 10)
-        h.file("Library/Caches/org.other.thing/x", bytes: 10)
+        h.file("Library/WebKit/net.gone.tool.helper/x", bytes: 10)
+        h.file("Library/WebKit/org.other.thing/x", bytes: 10)
         let running = RunningSet(bundleIDs: ["NET.gone.tool"])
         let items = Catalog.items(.leftovers, lctx(h, installed: ["com.foo.app"], running: running))
-        expectEqual(items.flatMap { $0.paths.map(\.path) }, [(h.home/"Library/Caches/org.other.thing").path])
+        expectEqual(items.flatMap { $0.paths.map(\.path) }, [(h.home/"Library/WebKit/org.other.thing").path])
     }
     test("leftoverLaunchAgents") {
         let h = FakeHome(); defer { h.cleanup() }
@@ -113,6 +113,18 @@ func leftoverTests() {
                     [(l/"LaunchAgents/net.dead.agent.plist").path, (l/"Application Support/net.dead.agent").path])
     }
 
+    test("leftoverNotDuplicatedInUserCaches") {
+        let h = FakeHome(); defer { h.cleanup() }
+        h.file("Library/Caches/net.gone.tool/x", bytes: 10)
+        h.file("Library/Application Support/net.gone.tool/x", bytes: 10)
+        let ctx = lctx(h, installed: ["com.foo.app"])
+        let caches = Set(Catalog.items(.userCaches, ctx).flatMap { $0.paths.map(\.path) })
+        let left = Set(Catalog.items(.leftovers, ctx).flatMap { $0.paths.map(\.path) })
+        expect(caches.contains((h.home/"Library/Caches/net.gone.tool").path), "\(caches)")
+        expectEqual(left, [(h.home/"Library/Application Support/net.gone.tool").path])
+        expect(caches.isDisjoint(with: left))
+    }
+
     // MARK: Installed apps
 
     test("installedAppsCollect") {
@@ -120,7 +132,7 @@ func leftoverTests() {
         let vol = h.base/"vol"
         var mdfindPaths: [String] = []
         var want: Set<String> = []
-        for i in 0..<16 {
+        for i in 0..<20 {
             let id = "com.spot.app\(i)"
             mdfindPaths.append(makeBundle(vol/"App\(i).app", id: id).path)
             want.insert(id)
@@ -144,9 +156,11 @@ func leftoverTests() {
         expect(!(got ?? []).contains("com.foo.deeper"))
     }
     test("installedAppsTooFewIsNil") {
+        // Spotlight yields 5 ids; 40 apps on disk don't make up for it.
         let h = FakeHome(); defer { h.cleanup() }
         var paths: [String] = []
         for i in 0..<5 { paths.append(makeBundle(h.base/"vol/A\(i).app", id: "com.spot.a\(i)").path) }
+        for i in 0..<40 { makeBundle(h.root/"Applications/D\(i).app", id: "com.disk.d\(i)") }
         h.runner.set("/usr/bin/mdfind kMDItemContentType == 'com.apple.application-bundle'",
                      stdout: paths.joined(separator: "\n"))
         expectEqual(InstalledApps.collect(env: h.env, runner: h.runner), nil)

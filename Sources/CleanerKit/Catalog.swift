@@ -278,6 +278,7 @@ public enum Catalog {
 
     /// Reverse-DNS entries no installed or running app, and no live launchd job, relates to.
     /// Containers only with Full Disk Access; LaunchAgents only when their program is gone.
+    /// `~/Library/Caches` is left out: User caches already offers (and deletes) those entries.
     private static func leftovers(_ b: inout Builder) {
         guard let installed = b.ctx.installedBundleIDs else {
             b.addPlaceholder(key: "unavailable", reason: leftoversUnavailableReason, action: .trash)
@@ -300,6 +301,7 @@ public enum Catalog {
         }
         let matcher = LeftoverMatcher(installed: keep)
         for (rel, _) in PathRules.leftoverTable {
+            if rel == "Library/Caches" { continue }
             if rel == "Library/Containers" && !b.ctx.hasFullDiskAccess { continue }
             let dir = b.home / rel
             for name in entries(dir) where matcher.isLeftover(name) {

@@ -60,12 +60,16 @@ public enum InstalledApps {
     public static let minimumCount = 20
 
     /// Spotlight's app list plus a direct scan of the usual app folders, each app's nested
-    /// `.app`/`.appex` bundles included. nil when Spotlight fails or fewer than `minimumCount` ids.
+    /// `.app`/`.appex` bundles included. nil when Spotlight fails or its own results yield fewer
+    /// than `minimumCount` ids (the direct scan only supplements a trustworthy Spotlight list).
     public static func collect(env: CleanerEnvironment, runner: CommandRunner) -> Set<String>? {
         let result = runner.run("/usr/bin/mdfind", [spotlightQuery])
         guard result.status == 0 else { return nil }
-        var apps = result.stdout.split(separator: "\n").filter { $0.hasPrefix("/") }
+        let spotlightApps = result.stdout.split(separator: "\n").filter { $0.hasPrefix("/") }
             .map { URL(fileURLWithPath: String($0)) }
+        let spotlightIDs = Set(spotlightApps.compactMap { Bundle(url: $0)?.bundleIdentifier })
+        guard spotlightIDs.count >= minimumCount else { return nil }
+        var apps = spotlightApps
         let folders = [env.root / "Applications", env.home / "Applications", env.root / "System/Applications",
                        env.root / "System/Library/CoreServices", env.root / "Applications/Setapp"]
         for dir in folders {
@@ -83,7 +87,7 @@ public enum InstalledApps {
                 }
             }
         }
-        return ids.count >= minimumCount ? ids : nil
+        return ids
     }
 }
 
