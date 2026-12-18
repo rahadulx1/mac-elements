@@ -1,13 +1,14 @@
 import SwiftUI
 
 enum Page: String, CaseIterable, Identifiable {
-    case keyboard, mouse, lighting, general
+    case keyboard, mouse, lighting, cleaner, general
     var id: String { rawValue }
     var title: String {
         switch self {
         case .keyboard: return "Keyboard"
         case .mouse: return "Mouse"
         case .lighting: return "Lighting"
+        case .cleaner: return "Cleaner"
         case .general: return "General"
         }
     }
@@ -16,6 +17,7 @@ enum Page: String, CaseIterable, Identifiable {
         case .keyboard: return "keyboard"
         case .mouse: return "computermouse"
         case .lighting: return "light.max"
+        case .cleaner: return "sparkles"
         case .general: return "gearshape"
         }
     }
@@ -39,6 +41,7 @@ struct MainWindow: View {
             case .keyboard: KeyboardPage()
             case .mouse: MousePage()
             case .lighting: LightingPage()
+            case .cleaner: CleanerPage()
             case .general: GeneralPage()
             }
         }
