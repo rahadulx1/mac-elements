@@ -1,10 +1,11 @@
 # Elements
 
-One small macOS menu bar app that combines three things:
+One small macOS menu bar app that combines four things:
 
 - **Key remapping.** Makes any non-Apple keyboard behave like a Magic Keyboard (Win to Option, Alt to Command, F-keys to media keys, lock screen, Mission Control, Launchpad, screenshot). The rules are editable.
 - **Logitech G102 / G203 mouse.** RGB lighting without G HUB, plus button remaps. Middle, back and forward remaps work with any non-Apple mouse.
-- **Menu bar stats.** CPU, memory, temperature and power, each shown with its own icon.
+- **Menu bar stats.** CPU, memory, temperature, power, internet speed and free storage, each shown with its own icon.
+- **Junk cleaner.** Finds caches, logs and other files that apps rebuild on their own, and removes the ones you pick. It never touches system files.
 
 <p align="center">
   <img src="docs/images/keyboard.png" alt="Keyboard page with the editable key remap table" width="640">
@@ -23,6 +24,7 @@ It's native Swift with no dependencies. The universal app is about 4 MB, needs m
 4. Open **System Settings, Privacy & Security** and turn on **Elements** under:
    - **Accessibility**: needed for key shortcuts, Eject, screen lock and mouse-button remaps.
    - **Input Monitoring**: needed to talk to the G102 / G203 for lighting. After turning it on, click **Relaunch** in the app.
+   - **Full Disk Access** (optional): lets the Cleaner reach Mail, Safari and app container caches, and list the Trash.
 5. Click the keyboard icon in the menu bar. Turn on **Launch at login** if you want it to start with your Mac.
 
 If a permission switch is on but nothing happens, quit Elements, remove it from that list with the minus button, and open the app again.
@@ -41,11 +43,14 @@ Click the menu bar icon for a small panel: key remapping on/off, mouse lights on
 
 Stats are only sampled while something is ticked or the panel is open (about every 2 seconds). Temperature is the average of the CPU sensors, and power is the whole-system draw from the SMC. A value shows `—` when your Mac doesn't expose it.
 
-**Open Elements…** opens the window with four pages:
+Internet speed is the traffic your Mac is using right now (download and upload), not a speed test. It sends nothing. Free storage is the space left on the main disk, as Finder shows it, and is refreshed every 30 seconds.
+
+**Open Elements…** opens the window with five pages:
 
 - **Keyboard**: a table of rules (key to action). Click a key to change it by pressing the new one, pick an action (lock screen, Mission Control, Launchpad, media keys, a shortcut, another key, or nothing), and choose whether the rule applies to PC keyboards, Apple keyboards or both. **Reset to defaults** restores the layout below.
 - **Mouse**: remap the middle, back and forward buttons (any non-Apple mouse) and the DPI button (G102 / G203 only).
 - **Lighting**: Solid, Breathe, Cycle, Wave, Zones, Off, speed, brightness and presets, for the G102 / G203.
+- **Cleaner**: scan for junk, tick what to remove, and clean. See below.
 - **General**: launch at login and permission status.
 
 <p align="center">
@@ -53,6 +58,28 @@ Stats are only sampled while something is ticked or the panel is open (about eve
 </p>
 
 Key remaps apply to every non-Apple keyboard (any brand, USB or Bluetooth). Apple keyboards only get the Eject, F5 and F6 rules, and the MacBook's built-in keyboard is never changed.
+
+### Cleaner
+
+Click **Scan**. It walks every category in the background and shows the size of each (real disk space, so the numbers match what you get back). Expand a category to see its items, largest first, and untick anything you want to keep. **Clean** asks you to confirm, deletes what is ticked, then reports how much was freed and anything it skipped and why.
+
+Categories: user caches, logs and crash reports, developer junk (Xcode, simulators, package caches, Homebrew, Docker dangling images and build cache), browser caches, Mail and Messages caches, system caches and logs, macOS installers and updates, Time Machine local snapshots, the Trash, and leftovers from removed apps.
+
+- **One password prompt.** Items in shared system locations need admin rights. If any are ticked, macOS asks for your password once for the whole clean. If you cancel, everything else is still cleaned and the admin items are reported as skipped. The admin step only deletes items directly inside `/Library/Caches`, `/Library/Logs`, `/private/var/log` (rotated logs only), `/private/var/log/asl`, `/Library/Updates` and `Install macOS *.app` in `/Applications`, plus Time Machine local snapshots through `tmutil`. Anything else is rejected.
+- **Caches and logs are deleted permanently.** Leftovers from removed apps are only moved to the Trash, and the whole category is unchecked by default because matching them is a guess. Xcode archives, the Maven repository, simulator runtimes and installers are also unchecked by default.
+- **Running apps are skipped.** If the app that owns a cache is open, its items are skipped. Quit the app and clean again.
+- **Full Disk Access is optional.** Without it the Cleaner doesn't open other apps' containers, so Mail, Safari, app container caches and the Trash listing show as unavailable. The page has an **Open Settings** button.
+- **Dry run.** Start Elements from Terminal with `ELEMENTS_CLEANER_DRY_RUN=1` to print what would be removed and delete nothing.
+
+What the cleaner never touches:
+
+- `/System`, `/usr`, `/bin`, `/sbin`, `/private/var/db`, `/Library/Apple`, anything inside an `.app` bundle, or anything protected by SIP.
+- Your documents, desktop, pictures, iCloud Drive, iPhone and iPad backups, Photos libraries, Mail messages (only attachment caches), Keychains and preferences.
+- App data in `Application Support`, except the opt-in leftovers category, which only moves items to the Trash.
+- Language files and app binaries. It never strips or thins apps, because that breaks their signatures.
+- Docker containers, volumes, networks and tagged images.
+- Elements itself and its own settings.
+- Symlinks are never followed out of an allowed folder. A link is removed as a link and its target is left alone.
 
 ### Default key map
 
