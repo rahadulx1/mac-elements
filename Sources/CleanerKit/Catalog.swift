@@ -1,0 +1,347 @@
+import Foundation
+
+/// Everything a scan needs, injected so tests run against a fake home folder.
+public struct ScanContext: Sendable {
+    public var env: CleanerEnvironment
+    public var hasFullDiskAccess: Bool
+    public var running: RunningSet
+    /// nil disables leftovers (installed apps couldn't be listed reliably).
+    public var installedBundleIDs: Set<String>?
+    public var runner: CommandRunner
+    public var now: Date
+
+    public init(env: CleanerEnvironment, hasFullDiskAccess: Bool, running: RunningSet = RunningSet(),
+                installedBundleIDs: Set<String>? = nil, runner: CommandRunner, now: Date = Date()) {
+        self.env = env
+        self.hasFullDiskAccess = hasFullDiskAccess
+        self.running = running
+        self.installedBundleIDs = installedBundleIDs
+        self.runner = runner
+        self.now = now
+    }
+}
+
+/// Path-based item discovery per category (spec "Categories and exact rules").
+/// One item per top-level child of each root; every emitted path passes `PathRules.check`.
+/// Tool-based items (brew, docker, simctl, pnpm, go, tmutil, softwareupdate) are not found here.
+public enum Catalog {
+    public static let fullDiskAccessReason = "Needs Full Disk Access"
+
+    /// Unsized, rules-checked items for `c`.
+    public static func items(_ c: CategoryID, _ ctx: ScanContext) -> [CleanItem] {
+        items(c, ctx, rules: PathRules(env: ctx.env))
+    }
+
+    static func items(_ c: CategoryID, _ ctx: ScanContext, rules: PathRules) -> [CleanItem] {
+        var b = Builder(category: c, ctx: ctx, rules: rules)
+        switch c {
+        case .userCaches: userCaches(&b)
+        case .logs: logs(&b)
+        case .developer: developer(&b)
+        case .browsers: browsers(&b)
+        case .mail: mail(&b)
+        case .systemCaches: systemCaches(&b)
+        case .installers: installers(&b)
+        case .trash: trash(&b)
+        case .snapshots, .leftovers: break   // tool-based / matcher-based, elsewhere
+        }
+        return b.items
+    }
+
+    // MARK: - Claims under ~/Library/Caches
+
+    /// Ordered claim list for a child of `~/Library/Caches`: developer, then browsers, then
+    /// user caches. nil means nobody may touch it (Apple system caches, Elements' own).
+    static func claimant(ofCachesChild name: String, ownBundleID: String) -> CategoryID? {
+        let n = name.lowercased()
+        if developerCacheDirs.contains(n) || n.hasPrefix("com.apple.dt.") { return .developer }
+        if browserCacheDirs.contains(n) { return .browsers }
+        return isUserCacheAllowed(n, ownBundleID: ownBundleID) ? .userCaches : nil
+    }
+
+    static let developerCacheDirs: Set<String> = [
+        "homebrew", "yarn", "pip", "go-build", "cocoapods", "org.carthage.carthagekit", "deno",
+        "composer", "jetbrains",
+    ]
+    static let browserCacheDirs: Set<String> = [
+        "com.apple.safari", "google", "bravesoftware", "microsoft edge", "com.microsoft.edgemac", "arc",
+        "company.thebrowser.browser", "vivaldi", "com.operasoftware.opera", "firefox",
+    ]
+    /// Apple app caches that are safe to rebuild (spec). `com.apple.iWork.*` by prefix.
+    static let appleAllowlist: Set<String> = [
+        "com.apple.music", "com.apple.podcasts", "com.apple.tv", "com.apple.appstore", "com.apple.helpd",
+    ]
+
+    /// `n` lowercased. Third-party, or an allowlisted Apple cache; never Elements' own.
+    private static func isUserCacheAllowed(_ n: String, ownBundleID: String) -> Bool {
+        let own = ownBundleID.lowercased()
+        if !own.isEmpty, n == own || n.hasPrefix(own + ".") { return false }
+        if n == "cloudkit" || n == "familycircle" { return false }
+        if n.hasPrefix("com.apple.") { return appleAllowlist.contains(n) || n.hasPrefix("com.apple.iwork.") }
+        return true
+    }
+
+    // MARK: - Application Support caches (rule E)
+
+    /// Application Support folders whose cache dirs belong to Browser caches / Developer junk.
+    static let browserAppDirs: Set<String> = [
+        "google", "bravesoftware", "microsoft edge", "arc", "vivaldi", "com.operasoftware.opera",
+    ]
+    static let devAppDirs: Set<String> = ["code", "cursor", "windsurf"]
+
+    private static func electronCategory(ofApp name: String) -> CategoryID? {
+        let n = name.lowercased()
+        if browserAppDirs.contains(n) { return .browsers }
+        if devAppDirs.contains(n) { return .developer }
+        if n.hasPrefix("com.apple.") { return nil }
+        return .userCaches
+    }
+
+    /// Cache dirs found by name up to two levels below `<App>` (e.g. `Google/Chrome/Default/Cache`).
+    /// `logs` only for the VS Code family.
+    private static func electronCaches(_ b: inout Builder) {
+        let support = b.home / "Library/Application Support"
+        for app in entries(support) where electronCategory(ofApp: app) == b.category {
+            let names = b.category == .developer
+                ? PathRules.electronCacheNames
+                : PathRules.electronCacheNames.filter { $0 != "logs" }
+            let heads = Set(names.map { String($0.split(separator: "/")[0]).lowercased() })
+            func search(_ dir: URL, _ rel: [String]) {
+                guard isRealDir(dir) else { return }
+                for name in names {
+                    let u = dir / name
+                    if exists(u) { b.add(u, title: "\(([app] + rel).joined(separator: "/")) — \(name)") }
+                }
+                guard rel.count < 2 else { return }
+                for child in entries(dir) where !heads.contains(child.lowercased()) {
+                    search(dir / child, rel + [child])
+                }
+            }
+            search(support / app, [])
+        }
+    }
+
+    // MARK: - Categories
+
+    private static func userCaches(_ b: inout Builder) {
+        let caches = b.home / "Library/Caches"
+        for name in entries(caches)
+        where claimant(ofCachesChild: name, ownBundleID: b.ctx.env.ownBundleID) == .userCaches {
+            if name.lowercased() == "com.apple.appstore" {
+                // Only the URL-cache content (spec).
+                b.addChildren(of: caches / name) { $0.hasPrefix("Cache.db") || $0 == "fsCachedData" }
+            } else {
+                b.add(caches / name)
+            }
+        }
+        if b.ctx.hasFullDiskAccess {
+            let containers = b.home / "Library/Containers"
+            for c in entries(containers) where containerClaimant(c, b.ctx.env.ownBundleID) == .userCaches {
+                b.addChildren(of: containers / c / "Data/Library/Caches")
+            }
+            let groups = b.home / "Library/Group Containers"
+            for g in entries(groups) {
+                let n = g.lowercased(), own = b.ctx.env.ownBundleID.lowercased()
+                if n.contains("com.apple.") || (!own.isEmpty && n.contains(own)) { continue }
+                b.addChildren(of: groups / g / "Library/Caches")
+            }
+        } else {
+            b.addFullDiskAccessPlaceholder()
+        }
+        let cutoff = b.ctx.now.addingTimeInterval(-3 * 86400)
+        for name in entries(b.ctx.env.tmp) {
+            let u = b.ctx.env.tmp / name
+            if let m = modificationDate(u), m < cutoff { b.add(u) }
+        }
+        b.addChildren(of: b.home / "Library/Saved Application State") { $0.hasSuffix(".savedState") }
+        electronCaches(&b)
+    }
+
+    /// Who may clean `~/Library/Containers/<name>/Data/Library/Caches`. Apple containers follow the
+    /// user-caches allowlist, except `com.apple.appstore` (its cache is filtered by file name above).
+    private static func containerClaimant(_ name: String, _ own: String) -> CategoryID? {
+        let n = name.lowercased()
+        if n == "com.apple.safari" { return .browsers }
+        if n == "com.apple.appstore" { return nil }
+        return isUserCacheAllowed(n, ownBundleID: own) ? .userCaches : nil
+    }
+
+    private static func logs(_ b: inout Builder) {
+        b.addChildren(of: b.home / "Library/Logs")
+        b.addChildren(of: b.home / "Library/Application Support/CrashReporter")
+    }
+
+    private static func developer(_ b: inout Builder) {
+        let xcode = b.home / "Library/Developer/Xcode"
+        for rel in ["DerivedData", "iOS DeviceSupport", "watchOS DeviceSupport", "tvOS DeviceSupport",
+                    "visionOS DeviceSupport", "Products"] {
+            b.addChildren(of: xcode / rel)
+        }
+        b.addChildren(of: xcode / "Archives", defaultSelected: false)
+        b.addChildren(of: b.home / "Library/Developer/CoreSimulator/Caches")
+        for rel in [".npm/_cacache", ".cargo/registry/cache", ".cargo/registry/src", ".cargo/git/checkouts",
+                    ".gradle/caches", ".bun/install/cache", ".composer/cache"] {
+            b.addChildren(of: b.home / rel)
+        }
+        b.addChildren(of: b.home / ".m2/repository", defaultSelected: false)
+        let caches = b.home / "Library/Caches"
+        for name in entries(caches)
+        where claimant(ofCachesChild: name, ownBundleID: b.ctx.env.ownBundleID) == .developer {
+            b.addChildren(of: caches / name)
+        }
+        electronCaches(&b)
+    }
+
+    private static func browsers(_ b: inout Builder) {
+        let caches = b.home / "Library/Caches"
+        for name in entries(caches)
+        where claimant(ofCachesChild: name, ownBundleID: b.ctx.env.ownBundleID) == .browsers {
+            if name.lowercased() == "firefox" {
+                let profiles = caches / name / "Profiles"
+                for prof in entries(profiles) where isRealDir(profiles / prof) {
+                    let c2 = profiles / prof / "cache2"
+                    if exists(c2) { b.add(c2, title: "Firefox — \(prof)") }
+                }
+            } else {
+                b.addChildren(of: caches / name)
+            }
+        }
+        if b.ctx.hasFullDiskAccess {
+            b.addChildren(of: b.home / "Library/Containers/com.apple.Safari/Data/Library/Caches")
+        } else {
+            b.addFullDiskAccessPlaceholder()
+        }
+        electronCaches(&b)
+    }
+
+    private static func mail(_ b: inout Builder) {
+        if b.ctx.hasFullDiskAccess {
+            b.addChildren(of: b.home / "Library/Containers/com.apple.mail/Data/Library/Mail Downloads")
+        } else {
+            b.addFullDiskAccessPlaceholder()
+        }
+        b.addChildren(of: b.home / "Library/Messages/Caches")
+    }
+
+    private static func systemCaches(_ b: inout Builder) {
+        let r = b.ctx.env.root
+        b.addChildren(of: r / "Library/Caches", needsAdmin: true) { !$0.lowercased().hasPrefix("com.apple.") }
+        b.addChildren(of: r / "Library/Logs", needsAdmin: true)
+        b.addChildren(of: r / "private/var/log", needsAdmin: true, where: isRotatedLog)
+        let cutoff = b.ctx.now.addingTimeInterval(-7 * 86400)
+        let asl = r / "private/var/log/asl"
+        for name in entries(asl) where name.lowercased().hasSuffix(".asl") {
+            if let m = modificationDate(asl / name), m < cutoff { b.add(asl / name, needsAdmin: true) }
+        }
+    }
+
+    /// `*.gz`, `*.bz2`, or a rotated `*.N` name. Live logs are left alone.
+    static func isRotatedLog(_ name: String) -> Bool {
+        let n = name.lowercased()
+        if n.hasSuffix(".gz") || n.hasSuffix(".bz2") { return true }
+        guard let dot = n.lastIndex(of: "."), dot != n.startIndex else { return false }
+        let ext = n[n.index(after: dot)...]
+        return !ext.isEmpty && ext.allSatisfy(\.isASCII) && ext.allSatisfy(\.isNumber)
+    }
+
+    private static func installers(_ b: inout Builder) {
+        let apps = b.ctx.env.root / "Applications"
+        for name in entries(apps) where name.hasPrefix("Install macOS ") && name.hasSuffix(".app") {
+            var st = stat()
+            let rootOwned = lstat((apps / name).path, &st) == 0 && st.st_uid == 0
+            b.add(apps / name, needsAdmin: rootOwned, defaultSelected: false)
+        }
+        let cutoff = b.ctx.now.addingTimeInterval(-30 * 86400)
+        let downloads = b.home / "Downloads"
+        for name in entries(downloads) {
+            let n = name.lowercased()
+            guard n.hasSuffix(".dmg") || n.hasSuffix(".pkg"),
+                  let m = modificationDate(downloads / name), m < cutoff else { continue }
+            b.add(downloads / name, defaultSelected: false)
+        }
+        let itunes = b.home / "Library/iTunes"
+        for dir in entries(itunes) where dir.lowercased().hasSuffix("software updates") {
+            b.addChildren(of: itunes / dir) { $0.lowercased().hasSuffix(".ipsw") }
+        }
+    }
+
+    private static func trash(_ b: inout Builder) {
+        b.addChildren(of: b.home / ".Trash")
+        let volumes = b.ctx.env.volumes
+        let uid = String(b.ctx.env.uid)
+        for name in entries(volumes) {
+            let vol = volumes / name
+            // Symlinked entries (e.g. the boot volume's alias) are skipped; so are read-only
+            // and network volumes.
+            guard isRealDir(vol), FileManager.default.isWritableFile(atPath: vol.path) else { continue }
+            if let local = try? vol.resourceValues(forKeys: [.volumeIsLocalKey]).volumeIsLocal, !local { continue }
+            b.addChildren(of: vol / ".Trashes" / uid)
+        }
+    }
+}
+
+// MARK: - Builder
+
+/// Collects one category's items; drops anything `PathRules` refuses and duplicate ids.
+private struct Builder {
+    let category: CategoryID
+    let ctx: ScanContext
+    let rules: PathRules
+    var items: [CleanItem] = []
+    private var seen: Set<String> = []
+
+    init(category: CategoryID, ctx: ScanContext, rules: PathRules) {
+        self.category = category; self.ctx = ctx; self.rules = rules
+    }
+
+    var home: URL { ctx.env.home }
+
+    mutating func add(_ url: URL, title: String? = nil, needsAdmin: Bool = false, defaultSelected: Bool = true) {
+        guard rules.check(url) else { return }
+        let item = CleanItem(category: category, title: title ?? url.lastPathComponent, paths: [url],
+                             action: .deleteContents, needsAdmin: needsAdmin, defaultSelected: defaultSelected)
+        guard seen.insert(item.id).inserted else { return }
+        items.append(item)
+    }
+
+    /// One item per child of `root`. A missing, unreadable or symlinked root yields nothing.
+    mutating func addChildren(of root: URL, needsAdmin: Bool = false, defaultSelected: Bool = true,
+                              where keep: (String) -> Bool = { _ in true }) {
+        for name in entries(root) where keep(name) {
+            add(root / name, needsAdmin: needsAdmin, defaultSelected: defaultSelected)
+        }
+    }
+
+    mutating func addFullDiskAccessPlaceholder() {
+        let reason = Catalog.fullDiskAccessReason
+        items.append(CleanItem(id: "\(category.rawValue):fda", category: category, title: reason, paths: [],
+                               action: .deleteContents, defaultSelected: false, disabledReason: reason))
+    }
+}
+
+// MARK: - Filesystem helpers (lstat-based; never follow a symlinked root)
+
+private func / (lhs: URL, rhs: String) -> URL { lhs.appending(path: rhs) }
+
+private func exists(_ url: URL) -> Bool {
+    var st = stat()
+    return lstat(url.path, &st) == 0
+}
+
+private func isRealDir(_ url: URL) -> Bool {
+    var st = stat()
+    return lstat(url.path, &st) == 0 && (st.st_mode & S_IFMT) == S_IFDIR
+}
+
+/// Sorted child names of a real (non-symlink) directory; [] if missing or unreadable.
+private func entries(_ dir: URL) -> [String] {
+    guard isRealDir(dir) else { return [] }
+    return ((try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []).sorted()
+}
+
+private func modificationDate(_ url: URL) -> Date? {
+    var st = stat()
+    guard lstat(url.path, &st) == 0 else { return nil }
+    let t = st.st_mtimespec
+    return Date(timeIntervalSince1970: TimeInterval(t.tv_sec) + TimeInterval(t.tv_nsec) / 1e9)
+}

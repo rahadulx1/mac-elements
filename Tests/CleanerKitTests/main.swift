@@ -2,6 +2,7 @@ import Foundation
 
 modelTests()
 pathRulesTests()
+catalogTests()
 
 if failures > 0 {
     print("FAILED: \(failures) failure(s)")
