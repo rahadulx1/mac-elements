@@ -105,7 +105,8 @@ public struct PathRules: Sendable {
     private var allowedComps: [[String]]           // same as allowedRoots, as components
     private var deniedComps: [[String]]            // same as deniedPrefixes, as components
     private var leftoverDenied: [[String]]         // denylist minus ~/Library/Preferences
-    private var home: [String], root: [String]
+    private var home: [String]
+    private(set) var root: [String]           // resolved env.root (AdminManifest maps paths to real-root terms)
     private var ownBundleID: String
 
     /// `appBundle` is the running app, protected when it's an `.app` (injectable for tests).

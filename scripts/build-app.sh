@@ -19,6 +19,9 @@ lipo -create "${BINS[@]}" -output "$APP/Contents/MacOS/Elements"
 rm -f "${BINS[@]}"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
 cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
+# The Cleaner's fixed admin-side remover (run as root via osascript). Copied before codesign.
+cp Resources/clean-admin.sh "$APP/Contents/Resources/clean-admin.sh"
+chmod 755 "$APP/Contents/Resources/clean-admin.sh"
 
 # A stable local identity keeps macOS permissions (Accessibility, Input Monitoring) across rebuilds;
 # ad-hoc signing makes macOS treat every build as a different app, so stale permission entries stop working.
