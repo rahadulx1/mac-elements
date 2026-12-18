@@ -7,6 +7,10 @@ func formatTests() {
     s.memoryTotalBytes = 8_589_934_592
     s.temperatureC = 51.6
     s.powerWatts = 19.99
+    s.downloadBytesPerSec = 2_400_000
+    s.uploadBytesPerSec = 120_000
+    s.diskFreeBytes = 212_000_000_000
+    s.diskTotalBytes = 494_000_000_000
 
     test("detailValues") {
         expectEqual(StatsFormat.value(.cpu, s), "12%")
@@ -35,5 +39,17 @@ func formatTests() {
         let names = Metric.allCases.map(\.symbolName)
         expect(names.allSatisfy { !$0.isEmpty })
         expectEqual(Set(names).count, Metric.allCases.count)
+    }
+    test("networkAndStorageFormats") {
+        expectEqual(StatsFormat.value(.network, s), "↓ 2.4 MB/s  ↑ 120 KB/s")
+        expectEqual(StatsFormat.value(.storage, s), "212 GB free of 494 GB")
+        expectEqual(StatsFormat.menuBarValue(.network, s), "↓2.4M ↑120K")
+        expectEqual(StatsFormat.menuBarValue(.storage, s), "212G")
+        expectEqual(StatsFormat.rate(0), "0 B/s"); expectEqual(StatsFormat.rate(950), "950 B/s")
+        expectEqual(StatsFormat.rate(12_345_678), "12 MB/s"); expectEqual(StatsFormat.rate(1_500_000_000), "1.5 GB/s")
+        expectEqual(StatsFormat.compactRate(999), "999B"); expectEqual(StatsFormat.compactRate(8_000), "8.0K")
+        let lines = StatsFormat.menuBarNetworkLines(s); expectEqual(lines.up, "↑120K"); expectEqual(lines.down, "↓2.4M")
+        var t = s
+        t.diskFreeBytes = 8_540_000_000; expectEqual(StatsFormat.menuBarValue(.storage, t), "8.5G")
     }
 }

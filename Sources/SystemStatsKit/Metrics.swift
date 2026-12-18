@@ -1,7 +1,7 @@
 import Foundation
 
 public enum Metric: String, CaseIterable, Codable, Sendable {
-    case cpu, memory, temperature, power
+    case cpu, memory, temperature, power, network, storage
 
     /// SF Symbol shown in the menu bar in place of a text label.
     public var symbolName: String {
@@ -10,6 +10,8 @@ public enum Metric: String, CaseIterable, Codable, Sendable {
         case .memory: return "memorychip"
         case .temperature: return "thermometer.medium"
         case .power: return "bolt.fill"
+        case .network: return "arrow.up.arrow.down"
+        case .storage: return "internaldrive"
         }
     }
 
@@ -19,6 +21,8 @@ public enum Metric: String, CaseIterable, Codable, Sendable {
         case .memory: return "Memory used"
         case .temperature: return "Temperature"
         case .power: return "Power"
+        case .network: return "Internet speed"
+        case .storage: return "Free storage"
         }
     }
 }
@@ -29,6 +33,10 @@ public struct SystemSnapshot: Equatable, Sendable {
     public var memoryTotalBytes: UInt64?
     public var temperatureC: Double?
     public var powerWatts: Double?
+    public var downloadBytesPerSec: Double?
+    public var uploadBytesPerSec: Double?
+    public var diskFreeBytes: UInt64?
+    public var diskTotalBytes: UInt64?
     public init() {}
 }
 
@@ -48,6 +56,12 @@ public enum StatsFormat {
             return s.temperatureC.map { "\(Int($0.rounded()))°C" } ?? dash
         case .power:
             return s.powerWatts.map { String(format: "%.1f W", $0) } ?? dash
+        case .network:
+            guard let d = s.downloadBytesPerSec, let u = s.uploadBytesPerSec else { return dash }
+            return "↓ \(rate(d))  ↑ \(rate(u))"
+        case .storage:
+            guard let f = s.diskFreeBytes, let t = s.diskTotalBytes else { return dash }
+            return "\(gb(f)) GB free of \(gb(t)) GB"
         }
     }
 
@@ -63,6 +77,43 @@ public enum StatsFormat {
         case .power:
             guard let w = s.powerWatts else { return dash }
             return String(format: w >= 10 ? "%.0fW" : "%.1fW", w)
+        case .network:
+            guard let d = s.downloadBytesPerSec, let u = s.uploadBytesPerSec else { return dash }
+            return "↓\(compactRate(d)) ↑\(compactRate(u))"
+        case .storage:
+            return s.diskFreeBytes.map { "\(gb($0))G" } ?? dash
         }
+    }
+
+    /// Two-line form for the stacked menu bar rendering.
+    public static func menuBarNetworkLines(_ s: SystemSnapshot) -> (up: String, down: String) {
+        (up: "↑" + (s.uploadBytesPerSec.map(compactRate) ?? dash),
+         down: "↓" + (s.downloadBytesPerSec.map(compactRate) ?? dash))
+    }
+
+    /// Decimal (Finder) gigabytes, one decimal place under 10, e.g. "8.5", "212".
+    private static func gb(_ bytes: UInt64) -> String {
+        let v = Double(bytes) / 1e9
+        return String(format: v < 10 ? "%.1f" : "%.0f", v)
+    }
+
+    /// Scales to the largest unit that keeps the value at 1 or more; decimal units, one decimal under 10.
+    private static func scaled(_ bytesPerSec: Double, units: [String]) -> (String, String) {
+        var v = max(0, bytesPerSec), i = 0
+        while v >= 1000 && i < units.count - 1 { v /= 1000; i += 1 }
+        let num = i == 0 ? String(format: "%.0f", v) : String(format: v < 10 ? "%.1f" : "%.0f", v)
+        return (num, units[i])
+    }
+
+    /// Long form, e.g. "950 B/s", "2.4 MB/s", "120 KB/s".
+    public static func rate(_ bytesPerSec: Double) -> String {
+        let (n, u) = scaled(bytesPerSec, units: ["B", "KB", "MB", "GB"])
+        return "\(n) \(u)/s"
+    }
+
+    /// Menu bar form, e.g. "999B", "8.0K", "2.4M".
+    public static func compactRate(_ bytesPerSec: Double) -> String {
+        let (n, u) = scaled(bytesPerSec, units: ["B", "K", "M", "G"])
+        return n + u
     }
 }

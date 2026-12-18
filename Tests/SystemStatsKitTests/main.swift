@@ -2,6 +2,7 @@ import Foundation
 
 formatTests()
 mathTests()
+networkTests()
 smcTests()
 liveSamplerTests()
 

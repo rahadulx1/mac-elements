@@ -8,6 +8,12 @@ public final class SystemSampler {
     private let smc = SMC.Reader()
     private var previousTicks = SystemSampler.cpuTicks()
     private var availableTemperatureKeys: [String]?
+    private var previousNet: (counters: [String: NetCounters], at: DispatchTime)? = SystemSampler.netNow()
+    private var lastRate: (down: Double, up: Double)?
+    private var lastDisk: (free: UInt64, total: UInt64)?
+    private var lastDiskRead: DispatchTime?
+    private var storageDirty = false
+    private static let storageInterval: UInt64 = 30_000_000_000
 
     public init() {}
 
@@ -28,7 +34,37 @@ public final class SystemSampler {
             s.temperatureC = averageTemperature((availableTemperatureKeys ?? []).compactMap { smc.value($0) })
             if let w = smc.value("PSTR"), w >= 0 { s.powerWatts = w }
         }
+        if let now = Self.netNow() {
+            if let prev = previousNet {
+                let secs = Double(now.at.uptimeNanoseconds &- prev.at.uptimeNanoseconds) / 1e9
+                if let r = networkRate(from: prev.counters, to: now.counters, seconds: secs) { lastRate = r }
+            }
+            previousNet = now
+        }
+        s.downloadBytesPerSec = lastRate?.down
+        s.uploadBytesPerSec = lastRate?.up
+        refreshDiskIfDue()
+        s.diskFreeBytes = lastDisk?.free
+        s.diskTotalBytes = lastDisk?.total
         return s
+    }
+
+    /// Makes the next `sample()` re-read free storage instead of waiting out the 30 s cadence.
+    public func forceStorageRefresh() { storageDirty = true }
+
+    private func refreshDiskIfDue() {
+        let now = DispatchTime.now()
+        if !storageDirty, let last = lastDiskRead, now.uptimeNanoseconds &- last.uptimeNanoseconds < Self.storageInterval { return }
+        storageDirty = false
+        lastDiskRead = now
+        let keys: Set<URLResourceKey> = [.volumeAvailableCapacityForImportantUsageKey, .volumeTotalCapacityKey]
+        guard let v = try? URL(fileURLWithPath: "/").resourceValues(forKeys: keys),
+              let free = v.volumeAvailableCapacityForImportantUsage, let total = v.volumeTotalCapacity else { return }
+        lastDisk = (UInt64(max(0, free)), UInt64(max(0, total)))
+    }
+
+    private static func netNow() -> (counters: [String: NetCounters], at: DispatchTime)? {
+        readInterfaceCounters().map { ($0, DispatchTime.now()) }
     }
 
     private static func cpuTicks() -> CPUTicks? {
