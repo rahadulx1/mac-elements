@@ -71,3 +71,6 @@ struct FakeHome {
 
     func cleanup() { try? FileManager.default.removeItem(at: base) }
 }
+
+/// `home/"Library/Caches/x"` shorthand.
+func / (lhs: URL, rhs: String) -> URL { lhs.appending(path: rhs) }
