@@ -3,6 +3,8 @@ import Foundation
 modelTests()
 pathRulesTests()
 catalogTests()
+ownershipTests()
+leftoverTests()
 
 if failures > 0 {
     print("FAILED: \(failures) failure(s)")

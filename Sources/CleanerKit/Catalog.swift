@@ -43,7 +43,8 @@ public enum Catalog {
         case .systemCaches: systemCaches(&b)
         case .installers: installers(&b)
         case .trash: trash(&b)
-        case .snapshots, .leftovers: break   // tool-based / matcher-based, elsewhere
+        case .leftovers: leftovers(&b)
+        case .snapshots: break   // tool-based, elsewhere
         }
         return b.items
     }
@@ -72,13 +73,21 @@ public enum Catalog {
         "com.apple.music", "com.apple.podcasts", "com.apple.tv", "com.apple.appstore", "com.apple.helpd",
     ]
 
+    /// Apple system caches in `~/Library/Caches` without a `com.apple.` name (lowercased).
+    /// Any other `com.apple*` name (no dot) is skipped too.
+    static let appleSystemCacheDirs: Set<String> = [
+        "geoservices", "metadata", "passkit", "familycircled", "siritts", "cloudkit", "familycircle",
+        "colorsync", "siri", "sharedfilelistd", "storeassetd", "gamekit", "icloudmailagent",
+        "duetexpertcenter", "addressbook", "fontregistry", "mobilesoftwareupdate",
+    ]
+
     /// `n` lowercased. Third-party, or an allowlisted Apple cache; never Elements' own.
     private static func isUserCacheAllowed(_ n: String, ownBundleID: String) -> Bool {
         let own = ownBundleID.lowercased()
         if !own.isEmpty, n == own || n.hasPrefix(own + ".") { return false }
-        if n == "cloudkit" || n == "familycircle" { return false }
+        if appleSystemCacheDirs.contains(n) { return false }
         if n.hasPrefix("com.apple.") { return appleAllowlist.contains(n) || n.hasPrefix("com.apple.iwork.") }
-        return true
+        return !n.hasPrefix("com.apple")
     }
 
     // MARK: - Application Support caches (rule E)
@@ -265,6 +274,41 @@ public enum Catalog {
         }
     }
 
+    public static let leftoversUnavailableReason = "Can't list installed apps reliably"
+
+    /// Reverse-DNS entries no installed or running app, and no live launchd job, relates to.
+    /// Containers only with Full Disk Access; LaunchAgents only when their program is gone.
+    private static func leftovers(_ b: inout Builder) {
+        guard let installed = b.ctx.installedBundleIDs else {
+            b.addPlaceholder(key: "unavailable", reason: leftoversUnavailableReason, action: .trash)
+            return
+        }
+        var keep = installed.union(b.ctx.running.bundleIDs)
+        let userAgents = b.home / "Library/LaunchAgents"
+        var deadAgents: Set<String> = []
+        let root = b.ctx.env.root
+        for dir in [userAgents, root / "Library/LaunchAgents", root / "Library/LaunchDaemons"] {
+            for name in entries(dir) where name.lowercased().hasSuffix(".plist") {
+                let agent = LaunchAgentInfo(contentsOf: dir / name)
+                if agent.programGone {
+                    if dir == userAgents { deadAgents.insert(name) }
+                } else {
+                    if let label = agent.label { keep.insert(label) }
+                    if let id = normalizeBundleName(name) { keep.insert(id) }
+                }
+            }
+        }
+        let matcher = LeftoverMatcher(installed: keep)
+        for (rel, _) in PathRules.leftoverTable {
+            if rel == "Library/Containers" && !b.ctx.hasFullDiskAccess { continue }
+            let dir = b.home / rel
+            for name in entries(dir) where matcher.isLeftover(name) {
+                if dir == userAgents && !deadAgents.contains(name) { continue }
+                b.addLeftover(dir / name, title: "\(name) — \(dir.lastPathComponent)")
+            }
+        }
+    }
+
     private static func trash(_ b: inout Builder) {
         b.addChildren(of: b.home / ".Trash")
         let volumes = b.ctx.env.volumes
@@ -312,16 +356,28 @@ private struct Builder {
         }
     }
 
+    /// A `.trash` item (leftovers only), unchecked by default; must pass `PathRules.checkLeftover`.
+    mutating func addLeftover(_ url: URL, title: String) {
+        guard rules.checkLeftover(url) else { return }
+        let item = CleanItem(category: category, title: title, paths: [url], action: .trash, defaultSelected: false)
+        guard seen.insert(item.id).inserted else { return }
+        items.append(item)
+    }
+
     mutating func addFullDiskAccessPlaceholder() {
-        let reason = Catalog.fullDiskAccessReason
-        items.append(CleanItem(id: "\(category.rawValue):fda", category: category, title: reason, paths: [],
-                               action: .deleteContents, defaultSelected: false, disabledReason: reason))
+        addPlaceholder(key: "fda", reason: Catalog.fullDiskAccessReason)
+    }
+
+    /// A path-less, disabled row that explains why the category shows nothing.
+    mutating func addPlaceholder(key: String, reason: String, action: CleanAction = .deleteContents) {
+        items.append(CleanItem(id: "\(category.rawValue):\(key)", category: category, title: reason, paths: [],
+                               action: action, defaultSelected: false, disabledReason: reason))
     }
 }
 
 // MARK: - Filesystem helpers (lstat-based; never follow a symlinked root)
 
-private func / (lhs: URL, rhs: String) -> URL { lhs.appending(path: rhs) }
+func / (lhs: URL, rhs: String) -> URL { lhs.appending(path: rhs) }
 
 private func exists(_ url: URL) -> Bool {
     var st = stat()
@@ -334,7 +390,7 @@ private func isRealDir(_ url: URL) -> Bool {
 }
 
 /// Sorted child names of a real (non-symlink) directory; [] if missing or unreadable.
-private func entries(_ dir: URL) -> [String] {
+func entries(_ dir: URL) -> [String] {
     guard isRealDir(dir) else { return [] }
     return ((try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []).sorted()
 }

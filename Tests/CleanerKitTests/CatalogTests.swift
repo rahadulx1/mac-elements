@@ -300,10 +300,8 @@ func catalogTests() {
         let got = pathSet(Catalog.items(.trash, ctx(h)))
         expectEqual(got, [p(h.home/".Trash/a"), p(h.volumes/"Ext/.Trashes/\(uid)/b")])
     }
-    test("leftoversAndSnapshotsEmptyHere") {
+    test("snapshotsEmptyHere") {
         let h = FakeHome(); defer { h.cleanup() }
-        h.file("Library/Application Support/com.gone.app/x", bytes: 10)
-        expect(Catalog.items(.leftovers, ctx(h)).isEmpty)
         expect(Catalog.items(.snapshots, ctx(h)).isEmpty)
     }
 

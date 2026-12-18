@@ -1,8 +1,11 @@
 import Foundation
 
 public enum Scanner {
+    public static let runningReason = "Open — quit to clean"
+
     /// Catalog items for `c`, sized (allocated bytes, concurrently) and sorted largest first.
-    /// Items without paths (placeholders) keep `size == nil`.
+    /// Items without paths (placeholders) keep `size == nil`. Every item gets its owner; an item
+    /// whose owner is running keeps its size but is disabled ("Open — quit to clean") and unchecked.
     public static func scan(_ c: CategoryID, _ ctx: ScanContext) -> [CleanItem] {
         var items = Catalog.items(c, ctx)
         let paths = items.map(\.paths)
@@ -11,7 +14,16 @@ public enum Scanner {
             guard !paths[i].isEmpty else { return }
             sizes.set(i, paths[i].reduce(0) { $0 &+ allocatedSize(of: $1) })
         }
-        for i in items.indices { items[i].size = sizes.get(i) }
+        for i in items.indices {
+            items[i].size = sizes.get(i)
+            if items[i].owner == nil, let first = paths[i].first {
+                items[i].owner = Ownership.owner(forPath: first, env: ctx.env)
+            }
+            if ctx.running.isRunning(items[i].owner) {
+                items[i].disabledReason = items[i].disabledReason ?? runningReason
+                items[i].defaultSelected = false
+            }
+        }
         return items.sorted { a, b in
             let sa = a.size ?? 0, sb = b.size ?? 0
             if sa != sb { return sa > sb }
