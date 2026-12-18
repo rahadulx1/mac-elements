@@ -61,8 +61,8 @@ public struct PathRules: Sendable {
         Row(.volumes, "*/.Trashes/<uid>"),
     ]
 
-    /// Rule E: `~/Library/Application Support/<App>[/<Profile>]/<name>` — the named dir itself
-    /// and anything below it.
+    /// Rule E: `~/Library/Application Support/<App>[/<a>[/<b>]]/<name>` (1 to 3 components below
+    /// `<App>`) — the named dir itself and anything below it. Covers Chromium profiles.
     static let electronCacheNames: [String] = [
         "Cache", "Code Cache", "GPUCache", "DawnCache", "DawnGraphiteCache", "DawnWebGPUCache",
         "ShaderCache", "GrShaderCache", "Service Worker/CacheStorage", "Service Worker/ScriptCache",
@@ -157,6 +157,7 @@ public struct PathRules: Sendable {
             let n = name.split(separator: "/").map(String.init)
             electron.append(support + ["*"] + n)
             electron.append(support + ["*", "*"] + n)
+            electron.append(support + ["*", "*", "*"] + n)   // e.g. Google/Chrome/Default/<name>
         }
 
         allowedRoots = simple.map(joinPath)

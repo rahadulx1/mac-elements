@@ -126,12 +126,15 @@ func pathRulesTests() {
                     "Notion/Service Worker/CacheStorage/x", "Notion/Service Worker/ScriptCache",
                     "Slack/Crashpad/completed/x.dmp", "Figma/DawnCache", "Figma/DawnGraphiteCache",
                     "Figma/DawnWebGPUCache", "Figma/ShaderCache", "Figma/GrShaderCache",
-                    "Microsoft Edge/Default/Cache/x", "Code/User/CachedData"] {
+                    "Microsoft Edge/Default/Cache/x", "Code/User/CachedData",
+                    "Google/Chrome/Default/Code Cache/x", "BraveSoftware/Brave-Browser/Profile 1/GPUCache",
+                    "Arc/User Data/Default/Service Worker/CacheStorage/y"] {
             expect(rules.check(home/(support + rel)), rel)
         }
         for rel in ["Slack", "Slack/storage", "Slack/Service Worker", "Slack/Service Worker/Database",
                     "Slack/Crashpad", "Slack/Crashpad/pending/x", "Slack/Cookies", "Slack/Default/Cookies",
-                    "Google/Chrome/Default/Cache", "Slack/cache2", "Slack/Caches"] {
+                    "Slack/cache2", "Slack/Caches", "Google/Chrome/Default/History",
+                    "Google/Chrome/Default/Service Worker/Database", "A/b/c/d/Cache", "A/b/c/d/Cache/x"] {
             expect(!rules.check(home/(support + rel)), rel)
         }
         // denylist still wins inside Application Support
