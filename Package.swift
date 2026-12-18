@@ -10,10 +10,12 @@ let package = Package(
         .target(name: "G102Kit"),
         .target(name: "KeyRemapKit"),
         .target(name: "SystemStatsKit"),
+        .target(name: "CleanerKit"),
         .executableTarget(name: "g102ctl", dependencies: ["G102Kit"]),
-        .executableTarget(name: "Elements", dependencies: ["G102Kit", "KeyRemapKit", "SystemStatsKit"]),
+        .executableTarget(name: "Elements", dependencies: ["G102Kit", "KeyRemapKit", "SystemStatsKit", "CleanerKit"]),
         .executableTarget(name: "G102KitTests", dependencies: ["G102Kit"], path: "Tests/G102KitTests"),
         .executableTarget(name: "SystemStatsKitTests", dependencies: ["SystemStatsKit"], path: "Tests/SystemStatsKitTests"),
+        .executableTarget(name: "CleanerKitTests", dependencies: ["CleanerKit"], path: "Tests/CleanerKitTests"),
         .executableTarget(name: "KeyRemapKitTests", dependencies: ["KeyRemapKit"], path: "Tests/KeyRemapKitTests"),
     ],
     swiftLanguageModes: [.v5]
