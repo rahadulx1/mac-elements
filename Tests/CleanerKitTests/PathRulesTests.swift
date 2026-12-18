@@ -331,7 +331,8 @@ func pathRulesTests() {
     }
     test("adminPrefixes") {
         expectEqual(PathRules.adminPrefixes, ["/Library/Caches/", "/Library/Logs/", "/private/var/log/",
-                                             "/Library/Updates/", "/Applications/Install macOS "])
+                                             "/private/var/log/asl/", "/Library/Updates/",
+                                             "/Applications/Install macOS "])
     }
 }
 

@@ -1,12 +1,15 @@
 #!/bin/bash
 # Elements admin-side remover. Run as root by the Cleaner via one osascript
-# "with administrator privileges" call:  /bin/bash clean-admin.sh <manifest>
+# "with administrator privileges" call:  /bin/bash -p clean-admin.sh <manifest>
 #
 # The manifest has one entry per line:  rm<TAB><absolute path>  or  snapshot<TAB><date>.
 # Every entry is re-checked here against fixed prefixes (mirrors PathRules.adminPrefixes);
 # anything else is echoed to stderr as "rejected: <line>". Always exits 0.
+# Invoked as `/bin/bash -p` with a minimal environment; the lines below are defence in depth.
+unset -f cd pwd dirname basename printf 2>/dev/null
+PATH=/usr/bin:/bin:/usr/sbin:/sbin
+export PATH
 set -u
-export PATH=/usr/bin:/bin:/usr/sbin:/sbin
 
 # Test hooks: RM / TMUTIL may point at recording stubs, but never when running as root.
 if [ "$EUID" -eq 0 ]; then
@@ -19,12 +22,22 @@ fi
 
 reject() { printf 'rejected: %s\t%s\n' "$1" "$2" >&2; }
 
-# Strictly below an allowed prefix. "Install macOS" must be a direct child named *.app.
+# Exactly one component below an allowed prefix (mirrors PathRules.adminPrefixes), so the
+# parent is the root-owned prefix dir itself and can't be swapped by a user.
+# "Install macOS" must be a direct child of /Applications named *.app.
 allowed() {
-    case "$1" in
-        /Library/Caches/?*|/Library/Logs/?*|/private/var/log/?*|/Library/Updates/?*) return 0 ;;
+    local p="$1" prefix rest
+    for prefix in /Library/Caches/ /Library/Logs/ /private/var/log/ /private/var/log/asl/ /Library/Updates/; do
+        case "$p" in
+            "$prefix"?*)
+                rest="${p#"$prefix"}"
+                case "$rest" in */*) ;; *) return 0 ;; esac ;;
+        esac
+    done
+    case "$p" in
         "/Applications/Install macOS "?*.app)
-            case "${1#/Applications/}" in */*) return 1 ;; esac
+            rest="${p#/Applications/}"
+            case "$rest" in */*) return 1 ;; esac
             return 0 ;;
     esac
     return 1
@@ -60,9 +73,10 @@ check_rm() {
     allowed "$p" || return 1
     denied "$p" && return 1
     # Resolve the parent (catches a symlinked parent) and check the result again.
-    local parent="${p%/*}" base="${p##*/}" resolved
+    local parent base="${p##*/}" resolved
     [ -n "$base" ] || return 1
-    resolved=$(cd -P -- "${parent:-/}" 2>/dev/null && pwd -P) || return 1
+    parent=$(/usr/bin/dirname -- "$p") || return 1
+    resolved=$(builtin cd -P -- "$parent" 2>/dev/null && builtin pwd -P) || return 1
     [ "$resolved" = "/" ] && resolved=""
     allowed "$resolved/$base" || return 1
     denied "$resolved/$base" && return 1

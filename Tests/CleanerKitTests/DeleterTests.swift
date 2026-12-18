@@ -72,7 +72,8 @@ private let adminScriptPath: String = {
 
 /// Runs Resources/clean-admin.sh with stub RM/TMUTIL that only record their arguments.
 /// Never as root: as root the script ignores the overrides and would use the real tools.
-private func runAdminScript(_ manifest: String) -> (status: Int32, stderr: String, rm: String, tmutil: String)? {
+private func runAdminScript(_ manifest: String, bashFlags: [String] = [], extraEnv: (URL) -> [String: String] = { _ in [:] })
+    -> (status: Int32, stderr: String, rm: String, tmutil: String, pwned: Bool)? {
     guard getuid() != 0, geteuid() != 0 else { print("  skip: admin script tests never run as root"); return nil }
     let h = FakeHome(); defer { h.cleanup() }
     let rmLog = h.base / "rm.log", tmLog = h.base / "tmutil.log"
@@ -88,8 +89,9 @@ private func runAdminScript(_ manifest: String) -> (status: Int32, stderr: Strin
     FileManager.default.createFile(atPath: m.path, contents: Data(manifest.utf8))
     let p = Process()
     p.executableURL = URL(fileURLWithPath: "/bin/bash")
-    p.arguments = [adminScriptPath, m.path]
+    p.arguments = bashFlags + [adminScriptPath, m.path]
     var env = ProcessInfo.processInfo.environment
+    env.merge(extraEnv(h.base)) { _, new in new }
     env["RM"] = rm.path
     env["TMUTIL"] = tm.path
     p.environment = env
@@ -101,7 +103,8 @@ private func runAdminScript(_ manifest: String) -> (status: Int32, stderr: Strin
     let data = err.fileHandleForReading.readDataToEndOfFile()
     p.waitUntilExit()
     let read = { (u: URL) in (try? String(contentsOf: u, encoding: .utf8)) ?? "" }
-    return (p.terminationStatus, String(decoding: data, as: UTF8.self), read(rmLog), read(tmLog))
+    return (p.terminationStatus, String(decoding: data, as: UTF8.self), read(rmLog), read(tmLog),
+            exists(h.base / "pwned"))
 }
 
 func deleterTests() {
@@ -345,7 +348,7 @@ func deleterTests() {
         let args = OsascriptAdminRunner.arguments(scriptPath: "/A pp/it's.sh", manifestPath: "/t/m \"x\".txt")
         expectEqual(args, [
             "-e", "on run argv",
-            "-e", "do shell script \"/bin/bash \" & quoted form of item 1 of argv & \" \" & quoted form of item 2 of argv with administrator privileges",
+            "-e", "do shell script \"/bin/bash -p \" & quoted form of item 1 of argv & \" \" & quoted form of item 2 of argv with administrator privileges",
             "-e", "end run",
             "/A pp/it's.sh", "/t/m \"x\".txt",
         ])
@@ -353,6 +356,7 @@ func deleterTests() {
         expectEqual(OsascriptAdminRunner.interpret(status: 1, stderr: "0:5: execution error: User canceled. (-128)\n"), .cancelled)
         expectEqual(OsascriptAdminRunner.interpret(status: 1, stderr: "  nope\n"), .failed("nope"))
         expect(OsascriptAdminRunner().timeout >= 600)
+        expectEqual(OsascriptAdminRunner.environment, ["PATH": "/usr/bin:/bin:/usr/sbin:/sbin"])
     }
     test("adminScriptRefusesForbiddenLines") {
         let manifest = [
@@ -361,6 +365,9 @@ func deleterTests() {
             "rm\t/Library/Caches/x/", "rm\t/Library/Caches//x", "rm\t/Applications/Install macOS X.app/Contents",
             "rm\t/Applications/Install macOS ", "rm\trelative/path", "nuke\t/Library/Caches/x",
             "rm\t/private/var/db/x", "rm\t/var/log/x",
+            "rm\t/Library/Caches/a/b", "rm\t/Library/Logs/DiagnosticReports/x", "rm\t/private/var/log/asl/x/y",
+            "rm\t/Library/Updates/a/b", "rm\t/Applications/Install macOS X.app/y",
+            "rm\t/Applications/Install macOS X/Y.app",
         ]
         guard let r = runAdminScript(manifest.joined(separator: "\n") + "\n") else { return }
         expectEqual(r.status, 0)
@@ -369,10 +376,57 @@ func deleterTests() {
         for line in manifest { expect(r.stderr.contains("rejected: \(line)\n"), "not rejected: \(line)") }
     }
     test("adminScriptAcceptsAllowedLine") {
-        guard let r = runAdminScript("rm\t/Library/Caches/com.vendor.y\nsnapshot\t2026-12-01-101010") else { return }
+        guard let r = runAdminScript("rm\t/Library/Caches/com.vendor.y\nrm\t/Library/Logs/x.log\nsnapshot\t2026-12-01-101010")
+        else { return }
         expectEqual(r.status, 0)
-        expectEqual(r.rm, "-rf\n--\n/Library/Caches/com.vendor.y\n")
+        expectEqual(r.rm, "-rf\n--\n/Library/Caches/com.vendor.y\n-rf\n--\n/Library/Logs/x.log\n")
         expectEqual(r.tmutil, "deletelocalsnapshots\n2026-12-01-101010\n")
         expectEqual(r.stderr, "")
+    }
+    test("adminScriptIgnoresHostileEnvironmentUnderBashP") {
+        // Exported functions, BASH_ENV and SHELLOPTS/PS4 must not steer the checks (bash -p).
+        let line = "rm\t/Library/Caches/zz-no-such-dir-elements/x"
+        guard let r = runAdminScript(line + "\n", bashFlags: ["-p"], extraEnv: { base in
+            let marker = base / "pwned"
+            let envFile = base / "bash-env.sh"
+            FileManager.default.createFile(atPath: envFile.path, contents: Data("touch '\(marker.path)'\n".utf8))
+            return [
+                "BASH_FUNC_cd%%": "() { builtin cd /Library/Caches; }",
+                "BASH_FUNC_pwd%%": "() { echo /Library/Caches; }",
+                "BASH_ENV": envFile.path, "ENV": envFile.path,
+                "SHELLOPTS": "xtrace", "PS4": "$(touch '\(marker.path)')",
+            ]
+        }) else { return }
+        expectEqual(r.status, 0)
+        expectEqual(r.rm, "")
+        expect(r.stderr.contains("rejected: \(line)\n"), r.stderr)
+        expect(!r.pwned, "BASH_ENV / PS4 code ran")
+    }
+    test("everyScannedAdminItemSurvivesManifest") {
+        let s = Setup(); defer { s.h.cleanup() }
+        let r = s.h.root
+        s.h.file("Library/Caches/com.vendor.x/blob", bytes: 10, in: r)
+        s.h.file("Library/Logs/vendor.log", bytes: 10, in: r)
+        s.h.file("Library/Logs/DiagnosticReports/a.crash", bytes: 10, in: r)
+        s.h.file("private/var/log/system.log.0.gz", bytes: 10, in: r)
+        s.h.file("private/var/log/wifi.log.1", bytes: 10, in: r)
+        let asl = s.h.file("private/var/log/asl/2020.01.01.asl", bytes: 10, in: r)
+        try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -30 * 86400)],
+                                              ofItemAtPath: asl.path)
+        s.h.file("Library/Updates/041-12345/pkg", bytes: 10, in: r)
+        s.h.dir("Applications/Install macOS Sequoia.app/Contents", in: r)
+        var items: [CleanItem] = []
+        for c in CategoryID.allCases { items += Scanner.scan(c, s.ctx) }
+        var admin = items.filter(\.needsAdmin)
+        // Root-owned installers are admin in production; FakeHome files are user-owned, so force it.
+        admin += items.filter { $0.title.hasPrefix("Install macOS") }.map { var i = $0; i.needsAdmin = true; return i }
+        expectEqual(admin.count, 8)   // caches, Logs×2 (file + DiagnosticReports), log×2, asl, updates, installer
+        let m = AdminManifest.build(admin, rules: s.rules)
+        expectEqual(m.rejected, [])
+        expectEqual(m.text.split(separator: "\n").count, 8)   // one line each (updates has one child)
+        for (rel, _) in [("Library/Caches/com.vendor.x", 0), ("private/var/log/asl/2020.01.01.asl", 0),
+                         ("Applications/Install macOS Sequoia.app", 0), ("Library/Updates/041-12345", 0)] {
+            expect(m.text.contains("rm\t\(real(r / rel))\n"), rel)
+        }
     }
 }

@@ -22,7 +22,8 @@ public protocol AdminRunner: Sendable {
     func run(scriptPath: String, manifestPath: String) -> AdminResult
 }
 
-/// Runs `clean-admin.sh` as root through one `osascript … with administrator privileges` call.
+/// Runs `clean-admin.sh` as root (`/bin/bash -p`, minimal environment) through one
+/// `osascript … with administrator privileges` call.
 /// Both paths travel as osascript arguments (`on run argv` + `quoted form of`); nothing is
 /// interpolated into the AppleScript or the shell command.
 public struct OsascriptAdminRunner: AdminRunner {
@@ -31,9 +32,12 @@ public struct OsascriptAdminRunner: AdminRunner {
 
     public init(timeout: TimeInterval = 1800) { self.timeout = max(timeout, 600) }
 
+    /// The whole environment osascript (and so the root shell) gets.
+    public static let environment: [String: String] = ["PATH": "/usr/bin:/bin:/usr/sbin:/sbin"]
+
     public static func arguments(scriptPath: String, manifestPath: String) -> [String] {
         ["-e", "on run argv",
-         "-e", "do shell script \"/bin/bash \" & quoted form of item 1 of argv & \" \" & quoted form of item 2 of argv with administrator privileges",
+         "-e", "do shell script \"/bin/bash -p \" & quoted form of item 1 of argv & \" \" & quoted form of item 2 of argv with administrator privileges",
          "-e", "end run",
          scriptPath, manifestPath]
     }
@@ -50,6 +54,9 @@ public struct OsascriptAdminRunner: AdminRunner {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
         p.arguments = Self.arguments(scriptPath: scriptPath, manifestPath: manifestPath)
+        // `do shell script` hands this environment to the root shell: pass nothing but a fixed PATH
+        // (no exported functions, BASH_ENV, SHELLOPTS, PS4, …). `bash -p` ignores those too.
+        p.environment = Self.environment
         p.standardInput = FileHandle.nullDevice
         p.standardOutput = FileHandle.nullDevice
         let err = Pipe()
@@ -127,8 +134,20 @@ public enum AdminManifest {
         let root = rules.root
         guard realComps.count > root.count, Array(realComps.prefix(root.count)) == root else { return nil }
         let rel = "/" + realComps.dropFirst(root.count).joined(separator: "/")
-        guard PathRules.adminPrefixes.contains(where: { rel.hasPrefix($0) && rel.count > $0.count }) else { return nil }
+        guard isOneLevelBelowAdminPrefix(rel) else { return nil }
         return real
+    }
+
+    /// Exactly one component after an admin prefix, so the parent is the root-owned prefix dir
+    /// itself (no user-swappable directory between it and the target). "Install macOS " is
+    /// followed by a single `<name>.app`.
+    static func isOneLevelBelowAdminPrefix(_ rel: String) -> Bool {
+        PathRules.adminPrefixes.contains { prefix in
+            guard rel.hasPrefix(prefix) else { return false }
+            let rest = rel.dropFirst(prefix.count)
+            guard !rest.isEmpty, !rest.contains("/") else { return false }
+            return prefix.hasSuffix("/") || rest.hasSuffix(".app")
+        }
     }
 
     private static func hasControlChars(_ s: String) -> Bool {

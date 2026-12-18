@@ -86,10 +86,11 @@ public struct PathRules: Sendable {
         ("Library/HTTPStorages", false), ("Library/WebKit", false), ("Library/LaunchAgents", true),
     ]
 
-    /// Admin-side prefixes, mirrored by `Resources/clean-admin.sh` (Task 8).
+    /// Admin-side prefixes, mirrored by `Resources/clean-admin.sh` (Task 8). Exactly one component
+    /// may follow a prefix (parents stay root-owned); "Install macOS " must be followed by `<name>.app`.
     public static let adminPrefixes: [String] = [
-        "/Library/Caches/", "/Library/Logs/", "/private/var/log/", "/Library/Updates/",
-        "/Applications/Install macOS ",
+        "/Library/Caches/", "/Library/Logs/", "/private/var/log/", "/private/var/log/asl/",
+        "/Library/Updates/", "/Applications/Install macOS ",
     ]
 
     // MARK: - Resolved state
