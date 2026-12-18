@@ -203,15 +203,19 @@ public struct PathRules: Sendable {
 
     // MARK: - Internals
 
-    /// Resolved parent + unresolved leaf, as components. nil for anything suspicious.
+    /// Resolved parent + unresolved leaf, as components. nil for anything suspicious,
+    /// including a parent that doesn't exist or can't be resolved.
     private func normalized(_ url: URL) -> [String]? {
         guard url.isFileURL else { return nil }
         let raw = url.path
         guard raw.hasPrefix("/"), !raw.contains("\0") else { return nil }
         let comps = raw.split(separator: "/", omittingEmptySubsequences: true).map(String.init)
         guard let leaf = comps.last, !comps.contains(where: { $0 == "." || $0 == ".." }) else { return nil }
+        // The parent must fully resolve. Any realpath failure (ENOENT, EACCES, ELOOP, ENOTDIR,
+        // a dangling link) refuses: never treat an unresolved component as a literal name.
         let parent = "/" + comps.dropLast().joined(separator: "/")
-        return resolvedComponents(parent) + [leaf]
+        guard let resolvedParent = realComponents(parent) else { return nil }
+        return resolvedParent + [leaf]
     }
 
     private func isDenied(_ p: [String], _ list: [[String]]) -> Bool {
@@ -270,7 +274,7 @@ private func realComponents(_ path: String) -> [String]? {
 }
 
 /// `realpath` of the nearest existing ancestor, plus the remaining components unchanged.
-/// Callers must have rejected `.`/`..` components.
+/// Used for roots only (they may not exist yet); targets require a full `realpath` of the parent.
 private func resolvedComponents(_ path: String) -> [String] {
     var head = path.split(separator: "/").map(String.init)
     var tail: [String] = []
