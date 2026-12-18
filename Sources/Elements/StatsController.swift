@@ -49,4 +49,10 @@ final class StatsController: ObservableObject {
     }
 
     private func tick() { snapshot = sampler.sample() }
+
+    /// Re-reads free disk space immediately (the sampler otherwise refreshes it every 30 s), e.g. after a clean.
+    func refreshStorage() {
+        sampler.forceStorageRefresh()
+        tick()
+    }
 }

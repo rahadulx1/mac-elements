@@ -33,7 +33,7 @@ struct MenuPanel: View {
             }
         }
         .padding(14)
-        .frame(width: 290)
+        .frame(width: 310)
         .onAppear { stats.setPanelVisible(true) }
         .onDisappear { stats.setPanelVisible(false) }
     }
@@ -53,6 +53,12 @@ struct MenuBarLabel: View {
         }
     }
 
+    /// Fixed width for the stacked speed text, measured once from a wide sample so the bar doesn't jump.
+    private static let networkTextWidth: CGFloat = {
+        let font = NSFont.monospacedDigitSystemFont(ofSize: 9, weight: .medium)
+        return ceil(("↑999K" as NSString).size(withAttributes: [.font: font]).width)
+    }()
+
     private func renderedImage() -> NSImage? {
         let metrics = Metric.allCases.filter(stats.isSelected)
         guard !metrics.isEmpty else { return nil }
@@ -60,7 +66,17 @@ struct MenuBarLabel: View {
             ForEach(metrics, id: \.self) { m in
                 HStack(spacing: 2) {
                     Image(systemName: m.symbolName)
-                    Text(StatsFormat.menuBarValue(m, stats.snapshot)).monospacedDigit()
+                    if m == .network {
+                        let lines = StatsFormat.menuBarNetworkLines(stats.snapshot)
+                        VStack(alignment: .trailing, spacing: -2) {
+                            Text(lines.up)
+                            Text(lines.down)
+                        }
+                        .font(.system(size: 9, weight: .medium).monospacedDigit())
+                        .frame(width: Self.networkTextWidth, alignment: .trailing)
+                    } else {
+                        Text(StatsFormat.menuBarValue(m, stats.snapshot)).monospacedDigit()
+                    }
                 }
             }
         }
