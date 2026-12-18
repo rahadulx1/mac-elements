@@ -8,14 +8,25 @@ public enum Scanner {
     /// whose owner is running keeps its size but is disabled ("Open — quit to clean") and unchecked.
     public static func scan(_ c: CategoryID, _ ctx: ScanContext) -> [CleanItem] {
         var items = Catalog.items(c, ctx)
+        let tools = ToolItems.items(c, ctx)
+        if tools.contains(where: { $0.action == .command(tool: "brew", args: ["cleanup", "--prune=all", "-s"]) }) {
+            let brewCache = ctx.env.home.appending(path: "Library/Caches/Homebrew").standardizedFileURL.path
+            items.removeAll { $0.paths.contains { isUnder($0.standardizedFileURL.path, brewCache) } }
+        }
+        if tools.contains(where: { $0.action == .command(tool: "go", args: ["clean", "-modcache"]) }) {
+            let mod = ctx.env.home.appending(path: "go/pkg/mod").standardizedFileURL.path
+            items.removeAll { $0.paths.contains { isUnder($0.standardizedFileURL.path, mod) } }
+        }
+        items += tools
         let paths = items.map(\.paths)
+        let presized = items.map { $0.size != nil }
         let sizes = SizeBox(count: items.count)
         DispatchQueue.concurrentPerform(iterations: items.count) { i in
-            guard !paths[i].isEmpty else { return }
+            guard !paths[i].isEmpty, !presized[i] else { return }
             sizes.set(i, paths[i].reduce(0) { $0 &+ allocatedSize(of: $1) })
         }
         for i in items.indices {
-            items[i].size = sizes.get(i)
+            if items[i].size == nil { items[i].size = sizes.get(i) }
             if items[i].owner == nil, let first = paths[i].first {
                 items[i].owner = Ownership.owner(forPath: first, env: ctx.env)
             }
@@ -29,6 +40,10 @@ public enum Scanner {
             if sa != sb { return sa > sb }
             return a.title != b.title ? a.title < b.title : a.id < b.id
         }
+    }
+
+    private static func isUnder(_ path: String, _ root: String) -> Bool {
+        path == root || path.hasPrefix(root + "/")
     }
 
     /// Full Disk Access probe: `~/Library/Safari` can be listed; or, when it doesn't exist,

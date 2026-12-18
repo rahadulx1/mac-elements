@@ -5,6 +5,7 @@ pathRulesTests()
 catalogTests()
 ownershipTests()
 leftoverTests()
+toolItemsTests()
 
 if failures > 0 {
     print("FAILED: \(failures) failure(s)")
