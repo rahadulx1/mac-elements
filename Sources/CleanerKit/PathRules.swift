@@ -190,7 +190,7 @@ public struct PathRules: Sendable {
         if isDenied(p, leftoverDenied) { return false }
         let leaf = p.last!
         let lower = leaf.lowercased()
-        if lower.hasPrefix("com.apple.") { return false }
+        if lower.contains("com.apple.") { return false }   // also group./systemgroup./TEAMID.com.apple.*
         if !ownBundleID.isEmpty, lower.hasPrefix(ownBundleID.lowercased()) { return false }
         let parent = Array(p.dropLast())
         for entry in leftoverParents where parent == entry.comps {

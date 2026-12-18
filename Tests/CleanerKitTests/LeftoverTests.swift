@@ -32,6 +32,12 @@ func leftoverTests() {
     }
     test("appleNeverLeftover") {
         let m = LeftoverMatcher(installed: ["com.foo.app"])
+        expect(!m.isLeftover("systemgroup.com.apple.icloud.searchpartyd.sharedsettings.plist"))
+        expect(!m.isLeftover("systemgroup.com.apple.x.plist"))
+        expect(!m.isLeftover("org.cups.PrintingPrefs.plist"))
+        expect(!m.isLeftover("ABCDE12345.com.apple.notes"))
+        expect(!m.isLeftover("net.vendor.com.apple.thing"))
+        expect(!m.isLeftover("com.appleinternal.thing.x"))
         expect(!m.isLeftover("com.apple.whatever"))
         expect(!m.isLeftover("com.apple.whatever.plist"))
         expect(!m.isLeftover("group.com.apple.notes"))
@@ -154,6 +160,29 @@ func leftoverTests() {
         let got = InstalledApps.collect(env: h.env, runner: h.runner)
         expectEqual(got, want)
         expect(!(got ?? []).contains("com.foo.deeper"))
+    }
+    test("installedAppsReadsIOSWrapper") {
+        let h = FakeHome(); defer { h.cleanup() }
+        var paths: [String] = []
+        for i in 0..<20 { paths.append(makeBundle(h.base/"vol/A\(i).app", id: "com.spot.a\(i)").path) }
+        // Wrapper/<Y>.app only.
+        let ios = h.dir("Applications/Game.app", in: h.root)
+        makeBundle(ios/"Wrapper/GameiOS.app", id: "com.ios.game")
+        // WrappedBundle symlink only (target outside Wrapper/).
+        let ios2 = h.dir("vol/Chat.app", in: h.base)
+        makeBundle(ios2/"Inner/ChatiOS.app", id: "com.ios.chat")
+        try? FileManager.default.createSymbolicLink(atPath: (ios2/"WrappedBundle").path,
+                                                    withDestinationPath: "Inner/ChatiOS.app")
+        paths.append(ios2.path)
+        h.runner.set("/usr/bin/mdfind kMDItemContentType == 'com.apple.application-bundle'",
+                     stdout: paths.joined(separator: "\n"))
+        let got = InstalledApps.collect(env: h.env, runner: h.runner) ?? []
+        expect(got.contains("com.ios.game"), "\(got.sorted())")
+        expect(got.contains("com.ios.chat"), "\(got.sorted())")
+        // So its container is not a leftover.
+        h.file("Library/Containers/com.ios.game/Data/x", bytes: 10)
+        let items = Catalog.items(.leftovers, lctx(h, installed: got))
+        expect(items.isEmpty, "\(items.map(\.title))")
     }
     test("installedAppsTooFewIsNil") {
         // Spotlight yields 5 ids; 40 apps on disk don't make up for it.

@@ -44,9 +44,15 @@ public struct LeftoverMatcher: Sendable {
         }
     }
 
-    /// Reverse-DNS, not Apple's, and nothing installed shares its product or vendor prefix.
+    /// Apple data whose name doesn't start with `com.apple.` (lowercased prefixes).
+    public static let appleDomainPrefixes = ["org.cups.", "systemgroup.", "com.apple"]
+
+    /// Reverse-DNS, not Apple's (no `com.apple.` anywhere, no Apple domain prefix), and nothing
+    /// installed shares its product or vendor prefix.
     public func isLeftover(_ entryName: String) -> Bool {
-        guard let id = normalizeBundleName(entryName)?.lowercased(), !id.hasPrefix("com.apple.") else { return false }
+        let raw = entryName.lowercased()
+        guard !raw.contains("com.apple."), let id = normalizeBundleName(entryName)?.lowercased() else { return false }
+        if Self.appleDomainPrefixes.contains(where: { raw.hasPrefix($0) || id.hasPrefix($0) }) { return false }
         let c = id.split(separator: ".")
         return !products.contains(c.prefix(3).joined(separator: "."))
             && !vendors.contains(c.prefix(2).joined(separator: "."))
@@ -67,7 +73,7 @@ public enum InstalledApps {
         guard result.status == 0 else { return nil }
         let spotlightApps = result.stdout.split(separator: "\n").filter { $0.hasPrefix("/") }
             .map { URL(fileURLWithPath: String($0)) }
-        let spotlightIDs = Set(spotlightApps.compactMap { Bundle(url: $0)?.bundleIdentifier })
+        let spotlightIDs = Set(spotlightApps.flatMap(appIDs))
         guard spotlightIDs.count >= minimumCount else { return nil }
         var apps = spotlightApps
         let folders = [env.root / "Applications", env.home / "Applications", env.root / "System/Applications",
@@ -77,8 +83,8 @@ public enum InstalledApps {
         }
         var ids: Set<String> = []
         for app in apps {
-            guard let id = Bundle(url: app)?.bundleIdentifier else { continue }
-            ids.insert(id)
+            ids.formUnion(appIDs(app))
+            guard Bundle(url: app)?.bundleIdentifier != nil else { continue }   // wrapper or not a bundle
             for sub in ["Contents/Applications", "Contents/PlugIns", "Contents/Library/LoginItems"] {
                 for name in entries(app / sub) {
                     let n = name.lowercased()
@@ -88,6 +94,23 @@ public enum InstalledApps {
             }
         }
         return ids
+    }
+
+    /// The app's bundle id; for an iOS/iPadOS app on Apple Silicon (`X.app/Wrapper/<Y>.app`,
+    /// `X.app/WrappedBundle` → that), the wrapped bundle's id instead.
+    static func appIDs(_ app: URL) -> [String] {
+        if let id = Bundle(url: app)?.bundleIdentifier { return [id] }
+        var ids: Set<String> = []
+        let wrapper = app / "Wrapper"
+        for name in entries(wrapper) where name.lowercased().hasSuffix(".app") {
+            if let id = Bundle(url: wrapper / name)?.bundleIdentifier { ids.insert(id) }
+        }
+        let link = app / "WrappedBundle"
+        if let dest = try? FileManager.default.destinationOfSymbolicLink(atPath: link.path) {
+            let target = dest.hasPrefix("/") ? URL(fileURLWithPath: dest) : app / dest
+            if let id = Bundle(url: target.standardizedFileURL)?.bundleIdentifier { ids.insert(id) }
+        }
+        return ids.sorted()
     }
 }
 
