@@ -3,7 +3,7 @@ import SwiftUI
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
-        NSApp.setActivationPolicy(.accessory)
+        NSApp.setActivationPolicy(WindowController.alwaysInDock ? .regular : .accessory)
         KeyEngine.shared.start()
         let args = CommandLine.arguments
         if let i = args.firstIndex(of: "--screenshots"), i + 1 < args.count {

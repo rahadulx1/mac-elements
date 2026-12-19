@@ -71,8 +71,13 @@ private struct LargeOldView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("Files over 500 MB, and files over 10 MB not opened for a year, in Downloads, Desktop, Documents, Movies, Music and Pictures.")
-                    .font(.caption).foregroundStyle(.secondary)
+                Text("Larger than")
+                TextField("MB", value: $c.largeMB, format: .number)
+                    .frame(width: 70).multilineTextAlignment(.trailing)
+                    .onSubmit { c.scanLargeOld() }
+                Text("MB")
+                Text("· also files over 10 MB not opened for a year, in Downloads, Desktop, Documents, Movies, Music and Pictures.")
+                    .font(.caption).foregroundStyle(.secondary).lineLimit(2)
                 Spacer()
                 if c.scanningLargeOld { ProgressView().controlSize(.small) }
                 Button(c.largeOldScanned ? "Search again" : "Search") { c.scanLargeOld() }.disabled(c.scanningLargeOld)

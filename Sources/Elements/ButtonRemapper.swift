@@ -9,6 +9,17 @@ final class ButtonRemapper {
     static let marker: Int64 = 0x4731_3032
 
     var map = ButtonMap()
+    /// Back/forward work in every app: apps that understand mouse buttons 4/5 get them, all others get ⌘[ / ⌘].
+    var universalBackForward = true
+
+    /// Apps that handle the back/forward mouse buttons themselves (and where ⌘[ means something else, such
+    /// as outdent in code editors).
+    private static let nativeBackForward: [String] = [
+        "com.google.Chrome", "org.mozilla.firefox", "com.brave.Browser", "com.microsoft.edgemac", "company.thebrowser.Browser",
+        "com.operasoftware.Opera", "com.vivaldi.Vivaldi", "org.chromium.Chromium", "com.microsoft.VSCode",
+        "com.todesktop.230313mzl4w4u92", "com.exafunction.windsurf", "com.jetbrains.", "com.google.android.studio",
+        "dev.zed.Zed", "com.sublimetext.",
+    ]
     private var tap: CFMachPort?
     private var source: CFRunLoopSource?
     private var dpiDown = false
@@ -53,8 +64,15 @@ final class ButtonRemapper {
         if event.getIntegerValueField(.eventSourceUserData) == Self.marker { return Unmanaged.passUnretained(event) }
         let number = Int(event.getIntegerValueField(.mouseEventButtonNumber))
         guard let button = MouseButton.from(cgButtonNumber: number) else { return Unmanaged.passUnretained(event) }
-        let action = map.action(for: button)
+        var action = map.action(for: button)
+        if action == .default && universalBackForward {
+            if button == .back { action = .back } else if button == .forward { action = .forward }
+        }
         guard action != .default else { return Unmanaged.passUnretained(event) }
+        if universalBackForward, action == .back || action == .forward, Self.frontAppHandlesButtons() {
+            // The app understands the buttons itself: pass the real button (remapped if it was another one).
+            if button == (action == .back ? .back : .forward) { return Unmanaged.passUnretained(event) }
+        }
         switch type {
         case .otherMouseDown: perform(action, pressed: true)
         case .otherMouseUp: perform(action, pressed: false)
@@ -77,8 +95,13 @@ final class ButtonRemapper {
         case .leftClick: mouse(.left, number: 0, down: pressed)
         case .rightClick: mouse(.right, number: 1, down: pressed)
         case .middleClick: mouse(.center, number: 2, down: pressed)
-        case .back: mouse(.center, number: 3, down: pressed)
-        case .forward: mouse(.center, number: 4, down: pressed)
+        case .back, .forward:
+            let isBack = action == .back
+            if !universalBackForward || Self.frontAppHandlesButtons() {
+                mouse(.center, number: isBack ? 3 : 4, down: pressed)
+            } else if pressed {
+                shortcut(keyCode: isBack ? 0x21 : 0x1E) // ⌘[ / ⌘]
+            }
         case .doubleClick:
             guard pressed else { return }
             for n in 1...2 {
@@ -108,6 +131,22 @@ final class ButtonRemapper {
         e.setIntegerValueField(.mouseEventClickState, value: Int64(clickState))
         e.setIntegerValueField(.eventSourceUserData, value: Self.marker)
         e.post(tap: .cgSessionEventTap)
+    }
+
+    private static func frontAppHandlesButtons() -> Bool {
+        guard let id = NSWorkspace.shared.frontmostApplication?.bundleIdentifier else { return false }
+        return nativeBackForward.contains { $0.hasSuffix(".") ? id.hasPrefix($0) : id == $0 }
+    }
+
+    /// ⌘ + the key, to the frontmost app.
+    private func shortcut(keyCode: CGKeyCode) {
+        let src = CGEventSource(stateID: .hidSystemState)
+        for down in [true, false] {
+            guard let e = CGEvent(keyboardEventSource: src, virtualKey: keyCode, keyDown: down) else { continue }
+            e.flags = .maskCommand
+            e.setIntegerValueField(.eventSourceUserData, value: Self.marker)
+            e.post(tap: .cgSessionEventTap)
+        }
     }
 
     /// Media keys are NX system-defined events (subtype 8, NX_KEYTYPE_* codes).

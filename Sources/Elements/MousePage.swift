@@ -12,6 +12,12 @@ struct MousePage: View {
                     Text(c.connected ? "G102 / G203 connected (lighting and DPI button)" : "No G102 / G203 connected (lighting and DPI button)").foregroundStyle(.secondary)
                 }
             }
+            Section {
+                Toggle("Back and forward work in every app", isOn: $c.universalBackForward)
+            } footer: {
+                Text("The side buttons go back and forward in Finder, Safari, Music, Xcode and every other app. Browsers and code editors get the buttons themselves; other apps get ⌘[ and ⌘]. Needs Accessibility permission.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             Section("Buttons") {
                 Text("Middle, back and forward remaps work with any non-Apple mouse. The DPI button works only with a G102 / G203.")
                     .font(.caption).foregroundStyle(.secondary)

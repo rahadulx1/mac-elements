@@ -155,6 +155,14 @@ final class LightingController: ObservableObject {
 
     func reapply() { apply(effective) }
 
+    /// Mouse back/forward buttons work in every app (Finder included).
+    @Published var universalBackForward: Bool = UserDefaults.standard.object(forKey: "mouse.universalBackForward") as? Bool ?? true {
+        didSet {
+            UserDefaults.standard.set(universalBackForward, forKey: "mouse.universalBackForward")
+            syncButtons()
+        }
+    }
+
     // MARK: - Reactions (shown on the mouse without changing the saved lighting)
 
     /// Lights off while the screen is locked or asleep.
@@ -245,7 +253,8 @@ final class LightingController: ObservableObject {
 
     /// Starts the event tap (needs Accessibility) and puts the mouse in host mode when DPI is remapped.
     private func syncButtons() {
-        let anyRemap = MouseButton.allCases.contains { buttonMap.action(for: $0) != .default }
+        remapper.universalBackForward = universalBackForward
+        let anyRemap = universalBackForward || MouseButton.allCases.contains { buttonMap.action(for: $0) != .default }
         if anyRemap && !remapper.isRunning {
             if remapper.isTrusted {
                 remapper.start()

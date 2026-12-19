@@ -12,6 +12,10 @@ final class StorageController: ObservableObject {
     @Published private(set) var scanningLargeOld = false
     @Published private(set) var largeOldScanned = false
     @Published var largeOldSelected: Set<String> = []
+    /// What counts as a large file, in MB (typed on the page).
+    @Published var largeMB: Int = UserDefaults.standard.object(forKey: "storage.largeMB") as? Int ?? 500 {
+        didSet { UserDefaults.standard.set(largeMB, forKey: "storage.largeMB") }
+    }
 
     // Duplicates
     @Published private(set) var duplicates: [[FoundFile]] = []
@@ -52,8 +56,9 @@ final class StorageController: ObservableObject {
         message = nil
         let roots = FileFinder.defaultRoots(home: FileManager.default.homeDirectoryForCurrentUser)
         let c = cancelled
+        let large = UInt64(max(1, largeMB)) * 1_000_000
         Task.detached(priority: .utility) {
-            let found = FileFinder.largeAndOld(roots: roots, isCancelled: { c.isSet })
+            let found = FileFinder.largeAndOld(roots: roots, largeSize: large, isCancelled: { c.isSet })
             await MainActor.run {
                 guard !c.isSet else { return }
                 self.largeOld = found

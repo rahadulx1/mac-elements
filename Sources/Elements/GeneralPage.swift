@@ -5,6 +5,7 @@ struct GeneralPage: View {
     @ObservedObject private var login = LaunchAtLogin.shared
     @ObservedObject private var lights = LightingController.shared
     @StateObject private var ax = Local(AXIsProcessTrusted())
+    @StateObject private var dock = Local(WindowController.alwaysInDock)
     @ObservedObject private var hotkeys = HotKeys.shared
     @ObservedObject private var alerts = SystemAlerts.shared
     @ObservedObject private var updates = UpdateChecker.shared
@@ -17,6 +18,10 @@ struct GeneralPage: View {
         Form {
             Section("Startup") {
                 Toggle("Launch at login", isOn: $login.isEnabled)
+                Picker("Show in Dock", selection: Binding(get: { dock.value }, set: { dock.value = $0; WindowController.alwaysInDock = $0 })) {
+                    Text("While the window is open").tag(false)
+                    Text("Always").tag(true)
+                }
                 if let e = login.lastError { Text(e).font(.caption).foregroundStyle(.red) }
             }
             Section {
