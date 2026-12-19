@@ -6,8 +6,21 @@ import SystemStatsKit
 final class StatsController: ObservableObject {
     static let shared = StatsController()
 
-    @Published private(set) var snapshot = SystemSnapshot()
+    /// One metric as drawn in the menu bar. Network carries two stacked lines (up, down).
+    struct LabelItem: Hashable {
+        let metric: Metric
+        let text: String
+        var text2: String?
+    }
+
+    /// The latest reading. Not published: views observe the formatted values below, which change far less
+    /// often, so SwiftUI re-lays out only when a visible number actually changes.
+    private(set) var snapshot = SystemSnapshot()
     @Published private(set) var selected: Set<Metric>
+    /// What the menu bar shows (selected metrics, formatted).
+    @Published private(set) var labelItems: [LabelItem] = []
+    /// The panel's value column. Updated only while the panel is open.
+    @Published private(set) var panelValues: [Metric: String] = [:]
     private let sampler = SystemSampler()
     private var timer: Timer?
     private var panelVisible = false
@@ -17,6 +30,7 @@ final class StatsController: ObservableObject {
         let raw = UserDefaults.standard.stringArray(forKey: defaultsKey) ?? []
         selected = Set(raw.compactMap(Metric.init(rawValue:)))
         updateTimer()
+        publish()
     }
 
     func isSelected(_ m: Metric) -> Bool { selected.contains(m) }
@@ -25,11 +39,13 @@ final class StatsController: ObservableObject {
         if on { selected.insert(m) } else { selected.remove(m) }
         UserDefaults.standard.set(selected.map(\.rawValue).sorted(), forKey: defaultsKey)
         updateTimer()
+        publish()
     }
 
     func setPanelVisible(_ visible: Bool) {
         panelVisible = visible
         updateTimer()
+        publish()
     }
 
     private func updateTimer() {
@@ -48,7 +64,25 @@ final class StatsController: ObservableObject {
         }
     }
 
-    private func tick() { snapshot = sampler.sample() }
+    private func tick() {
+        snapshot = sampler.sample()
+        publish()
+    }
+
+    /// Assigns only on change: an unchanged @Published assignment still re-renders every observer.
+    private func publish() {
+        let items = Metric.allCases.filter(selected.contains).map { m -> LabelItem in
+            if m == .network {
+                let lines = StatsFormat.menuBarNetworkLines(snapshot)
+                return LabelItem(metric: m, text: lines.up, text2: lines.down)
+            }
+            return LabelItem(metric: m, text: StatsFormat.menuBarValue(m, snapshot))
+        }
+        if items != labelItems { labelItems = items }
+        guard panelVisible else { return }
+        let values = Dictionary(uniqueKeysWithValues: Metric.allCases.map { ($0, StatsFormat.value($0, snapshot)) })
+        if values != panelValues { panelValues = values }
+    }
 
     /// Re-reads free disk space immediately (the sampler otherwise refreshes it every 30 s), e.g. after a clean.
     func refreshStorage() {

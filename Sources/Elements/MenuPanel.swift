@@ -22,7 +22,7 @@ struct MenuPanel: View {
                     Toggle(m.title, isOn: Binding(get: { stats.isSelected(m) }, set: { stats.setSelected(m, $0) }))
                         .toggleStyle(.checkbox)
                     Spacer()
-                    Text(StatsFormat.value(m, stats.snapshot)).monospacedDigit().foregroundStyle(.secondary)
+                    Text(stats.panelValues[m] ?? "–").monospacedDigit().foregroundStyle(.secondary)
                 }
             }
             Text("Checked items show in the menu bar with their icon.").font(.caption2).foregroundStyle(.secondary)
@@ -67,24 +67,28 @@ struct MenuBarLabel: View {
         return ceil(samples.map { ($0 as NSString).size(withAttributes: [.font: font]).width }.max() ?? 0)
     }()
 
+    /// The last rendered image and the items it shows: SwiftUI re-runs this body for unrelated changes
+    /// (the keyboard toggle), and rendering is the expensive part.
+    private static var cache: (items: [StatsController.LabelItem], image: NSImage)?
+
     private func renderedImage() -> NSImage? {
-        let metrics = Metric.allCases.filter(stats.isSelected)
-        guard !metrics.isEmpty else { return nil }
+        let items = stats.labelItems
+        guard !items.isEmpty else { return nil }
+        if let c = Self.cache, c.items == items { return c.image }
         let content = HStack(spacing: 8) {
-            ForEach(metrics, id: \.self) { m in
+            ForEach(items, id: \.metric) { item in
                 HStack(spacing: 2) {
                     // The ↑/↓ arrows already label the speed, so it gets no icon.
-                    if m != .network { Image(systemName: m.symbolName) }
-                    if m == .network {
-                        let lines = StatsFormat.menuBarNetworkLines(stats.snapshot)
+                    if let down = item.text2 {
                         VStack(alignment: .trailing, spacing: -2) {
-                            Text(lines.up)
-                            Text(lines.down)
+                            Text(item.text)
+                            Text(down)
                         }
                         .font(.system(size: 9, weight: .medium).monospacedDigit())
                         .frame(width: Self.networkTextWidth, alignment: .trailing)
                     } else {
-                        Text(StatsFormat.menuBarValue(m, stats.snapshot)).monospacedDigit()
+                        Image(systemName: item.metric.symbolName)
+                        Text(item.text).monospacedDigit()
                     }
                 }
             }
@@ -96,6 +100,7 @@ struct MenuBarLabel: View {
         renderer.scale = NSScreen.main?.backingScaleFactor ?? 2
         guard let image = renderer.nsImage else { return nil }
         image.isTemplate = true
+        Self.cache = (items, image)
         return image
     }
 }

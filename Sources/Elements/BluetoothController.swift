@@ -74,8 +74,11 @@ final class BluetoothController: ObservableObject {
     }
 
     func refresh() {
-        permissionDenied = CBManager.authorization == .denied || CBManager.authorization == .restricted
-        poweredOn = IOBluetoothHostController.default()?.powerState == kBluetoothHCIPowerStateON
+        // Assign only on change: every @Published assignment re-renders the whole panel.
+        let denied = CBManager.authorization == .denied || CBManager.authorization == .restricted
+        if denied != permissionDenied { permissionDenied = denied }
+        let on = IOBluetoothHostController.default()?.powerState == kBluetoothHCIPowerStateON
+        if on != poweredOn { poweredOn = on }
         let paired = (IOBluetoothDevice.pairedDevices() as? [IOBluetoothDevice]) ?? []
         let hid = Self.hidBatteryLevels()
         var list: [Device] = []
@@ -107,7 +110,7 @@ final class BluetoothController: ObservableObject {
                 .first(where: { $0.addressString.map(BluetoothBattery.normalize(address:)) == id })
         else { return }
         busy.insert(id)
-        lastError = nil
+        if lastError != nil { lastError = nil }
         let wasConnected = device.isConnected()
         let name = device.name ?? id
         let box = DeviceBox(device)
