@@ -209,4 +209,43 @@ func deleterTests() {
         expectEqual(log.events.last?.freedBytes, 30)
         expectEqual(r.freedBytes, 30)
     }
+    test("brewRunsBeforeTheHomebrewCacheIsEmptied") {
+        // `brew cleanup` rebuilds part of its cache; run it first so the emptied cache stays empty.
+        let h0 = FakeHome(); defer { h0.cleanup() }
+        let bin = h0.dir("bin", in: h0.base)
+        for tool in ["brew", "docker"] {
+            FileManager.default.createFile(atPath: (bin / tool).path, contents: Data("#!/bin/sh\n".utf8))
+            chmod((bin / tool).path, 0o755)
+        }
+        let s = Setup(toolDir: bin); defer { s.h.cleanup() }
+        let cache = s.h.file("Library/Caches/Homebrew/api/formula.jws.json", bytes: 10).deletingLastPathComponent()
+        let probe = CacheProbeRunner(watching: cache)
+        let ctx = ScanContext(env: s.ctx.env, hasFullDiskAccess: true, runner: probe)
+        let items = [
+            CleanItem(category: .developer, title: "Homebrew cache", paths: [cache], action: .deleteContents, size: 10),
+            CleanItem(category: .developer, title: "Docker", action: .command(tool: "docker", args: ["prune"]), size: 1),
+            CleanItem(category: .developer, title: "Homebrew: old versions",
+                      action: .command(tool: "brew", args: ["cleanup", "--prune=all", "-s"]), size: 5),
+        ]
+        let log = ProgressLog()
+        let r = Cleaner.clean(items, ctx: ctx, rules: s.rules, dryRun: false, progress: log.record)
+        expectEqual(probe.calls.map(\.tool), ["brew", "docker"])
+        expectEqual(probe.calls.map(\.cacheExisted), [true, false])   // brew before the delete, docker after
+        expect(!exists(cache))
+        expectEqual(log.events.map(\.current), ["Homebrew: old versions", "Homebrew cache", "Docker", ""])
+        expectEqual(log.events.map(\.done), [0, 1, 2, 3])
+        expectEqual(r.freedBytes, 16)
+        expect(r.skipped.isEmpty, "\(r.skipped)")
+    }
+}
+
+/// Records, for each command, its tool name and whether `watching` still existed when it ran.
+private final class CacheProbeRunner: CommandRunner, @unchecked Sendable {
+    let watching: URL
+    var calls: [(tool: String, cacheExisted: Bool)] = []
+    init(watching: URL) { self.watching = watching }
+    func run(_ executable: String, _ args: [String]) -> (status: Int32, stdout: String) {
+        calls.append((URL(fileURLWithPath: executable).lastPathComponent, exists(watching)))
+        return (0, "")
+    }
 }

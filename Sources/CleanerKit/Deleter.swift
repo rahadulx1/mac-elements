@@ -47,7 +47,9 @@ public enum Cleaner {
         ProcessInfo.processInfo.environment["ELEMENTS_CLEANER_DRY_RUN"] == "1"
     }
 
-    /// Order: running re-check → user deletes/trash → user commands.
+    /// Order: running re-check → `brew` commands → user deletes/trash → other user commands.
+    /// Homebrew runs first because `brew cleanup` rebuilds part of its cache (the API index), which
+    /// would otherwise reappear right after the "Homebrew cache" row emptied it.
     /// Everything runs as the user; nothing here ever asks for a password.
     /// Failures are recorded per item and the run continues. `ctx.running` must be fresh.
     /// Under `dryRun` it records what it would do in `report.preview` and touches nothing.
@@ -88,7 +90,13 @@ public enum Cleaner {
             if r.status == 0 { freed(item) } else { skip(item, "exit \(r.status)") }
         }
 
-        // 2. User deletes and trash.
+        // 2. Homebrew first (see above).
+        for item in todo {
+            guard case .command(let tool, let args) = item.action, tool == "brew" else { continue }
+            runCommand(item, tool: tool, args: args)
+        }
+
+        // 3. User deletes and trash.
         for item in todo {
             switch item.action {
             case .deleteContents:
@@ -118,9 +126,9 @@ public enum Cleaner {
             }
         }
 
-        // 3. User commands.
+        // 4. The other user commands.
         for item in todo {
-            guard case .command(let tool, let args) = item.action else { continue }
+            guard case .command(let tool, let args) = item.action, tool != "brew" else { continue }
             runCommand(item, tool: tool, args: args)
         }
 
