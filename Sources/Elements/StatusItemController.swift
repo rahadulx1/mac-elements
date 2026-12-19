@@ -177,11 +177,31 @@ enum StatusImage {
     private static let symbolConfig = NSImage.SymbolConfiguration(pointSize: 13, weight: .medium)
     private static var symbols: [String: NSImage] = [:]
 
-    /// Fixed width for the stacked speed text, so the bar doesn't jump.
-    private static let networkWidth: CGFloat = {
-        let samples = ["↑999B", "↑999K", "↑999M", "↑9.9M", "↑999G"]
-        return ceil(samples.map { ($0 as NSString).size(withAttributes: [.font: small]).width }.max() ?? 0)
-    }()
+    /// Every value gets a fixed-width slot sized for its widest usual reading, so a changing number never
+    /// shifts the items next to it. A rare wider value (a 3-digit temperature) still fits: the slot grows.
+    private static var slotWidths: [String: CGFloat] = [:]
+
+    private static func slot(_ key: String, _ samples: [String], _ font: NSFont) -> CGFloat {
+        if let w = slotWidths[key] { return w }
+        let w = ceil(samples.map { ($0 as NSString).size(withAttributes: [.font: font]).width }.max() ?? 0)
+        slotWidths[key] = w
+        return w
+    }
+
+    /// Widest usual menu bar value for each item (digits are monospaced, so "8" stands for any digit).
+    private static func widest(_ m: Metric?) -> [String] {
+        switch m {
+        case .cpu?: return ["100%"]
+        case .memory?: return [ProcessInfo.processInfo.physicalMemory >= 100 << 30 ? "888.8G" : "88.8G"]
+        case .temperature?: return ["88°"]
+        case .power?: return ["8.8W", "88W"]
+        case .storage?: return ["888G", "8.8G"]
+        case .network?, nil: return ["100%"]
+        }
+    }
+
+    /// Number part of a speed ("8.0K", "999B"); the arrow is drawn separately so it never moves.
+    private static let rateSamples = ["B", "K", "M", "G"].flatMap { ["888" + $0, "8.8" + $0] }
 
     private static func symbol(_ name: String) -> NSImage? {
         if let s = symbols[name] { return s }
@@ -200,15 +220,19 @@ enum StatusImage {
         var parts: [(width: CGFloat, draw: (CGFloat) -> Void)] = []
         for item in items {
             if let down = item.text2 {
-                let networkWidth = networkWidth
+                let arrowW = slot("arrow", ["↑", "↓"], small)
+                let numberW = slot("rate", rateSamples, small)
                 let lineHeight = ceil(small.ascender - small.descender)
                 let block = lineHeight * 2 - 2
                 let y0 = floor((height - block) / 2)
-                parts.append((networkWidth, { x in
-                    for (text, y) in [(item.text, y0 + lineHeight - 2), (down, y0)] {
-                        let s = text as NSString
-                        let w = s.size(withAttributes: smallAttrs).width
-                        s.draw(at: NSPoint(x: x + networkWidth - w, y: y), withAttributes: smallAttrs)
+                let lines = [(item.text, y0 + lineHeight - 2), (down, y0)]
+                let numbersW = max(numberW, lines.map { (String($0.0.dropFirst()) as NSString).size(withAttributes: smallAttrs).width }.max() ?? 0)
+                parts.append((arrowW + numbersW, { x in
+                    for (text, y) in lines {
+                        (String(text.prefix(1)) as NSString).draw(at: NSPoint(x: x, y: y), withAttributes: smallAttrs)
+                        let n = String(text.dropFirst()) as NSString
+                        let w = n.size(withAttributes: smallAttrs).width
+                        n.draw(at: NSPoint(x: x + arrowW + numbersW - w, y: y), withAttributes: smallAttrs)
                     }
                 }))
             } else {
@@ -217,7 +241,8 @@ enum StatusImage {
                 let sym = symbol(item.symbol)
                 let symSize = sym?.size ?? .zero
                 let symGap: CGFloat = sym == nil ? 0 : 2
-                parts.append((ceil(symSize.width + symGap + textSize.width), { x in
+                let textW = max(textSize.width, slot("v." + (item.metric?.rawValue ?? "other"), widest(item.metric), font))
+                parts.append((ceil(symSize.width + symGap + textW), { x in
                     sym?.draw(in: NSRect(x: x, y: floor((height - symSize.height) / 2),
                                          width: symSize.width, height: symSize.height))
                     text.draw(at: NSPoint(x: x + symSize.width + symGap, y: floor((height - textSize.height) / 2)),

@@ -19,7 +19,7 @@ It's native Swift with no dependencies. The universal app is about 4 MB, needs m
 
 ## Install
 
-1. Download `Elements-1.2.0.zip` from the [latest release](https://github.com/rahadulx1/mac-elements/releases/latest).
+1. Download `Elements-1.2.1.zip` from the [latest release](https://github.com/rahadulx1/mac-elements/releases/latest).
 2. Unzip it and move **Elements.app** to your **Applications** folder.
 3. Open it. The app is signed with a local certificate and is **not notarized**, so macOS may refuse the first launch. Either right-click the app and choose **Open**, or run this once in Terminal:
    ```sh
@@ -34,7 +34,7 @@ It's native Swift with no dependencies. The universal app is about 4 MB, needs m
 
 If a permission switch is on but nothing happens, quit Elements, remove it from that list with the minus button, and open the app again.
 
-To check the download, compare `shasum -a 256 Elements-1.2.0.zip` with the `.sha256` file on the release page.
+To check the download, compare `shasum -a 256 Elements-1.2.1.zip` with the `.sha256` file on the release page.
 
 ## Using it
 
