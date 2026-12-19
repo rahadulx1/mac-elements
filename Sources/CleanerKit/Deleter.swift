@@ -164,6 +164,7 @@ public enum AdminManifest {
 public enum Cleaner {
     public static let openReason = "open"
     public static let notAllowedReason = "not allowed"
+    public static let differentFilesystemReason = "different filesystem"
 
     /// `ELEMENTS_CLEANER_DRY_RUN=1`.
     public static var dryRunRequested: Bool {
@@ -285,10 +286,15 @@ public enum Cleaner {
     // MARK: - fd-relative removal (never follows a symlink, never re-walks a path)
 
     /// Removes `url` itself. Rules are checked immediately before; the parent is opened without
-    /// following a final symlink and must be the same directory `realpath` names. A symlink leaf
-    /// is unlinked as a link. Returns the first error (strerror), or nil when it's gone.
-    static func removeLeaf(_ url: URL, rules: PathRules) -> String? {
-        guard rules.check(url) else { return notAllowedReason }
+    /// following a final symlink and must be the same directory `realpath` names, and the path that
+    /// was actually bound (resolved parent + leaf) must pass the rules too. A symlink leaf is
+    /// unlinked as a link. Never crosses into another filesystem: a folder whose device differs from
+    /// the parent's is left alone ("different filesystem"). Returns the first error, or nil when gone.
+    /// `check` and `device` are test hooks (defaults: `rules.check`, `st_dev`).
+    static func removeLeaf(_ url: URL, rules: PathRules, check: ((URL) -> Bool)? = nil,
+                           device: @escaping (stat) -> dev_t = { $0.st_dev }) -> String? {
+        let check = check ?? { rules.check($0) }
+        guard check(url) else { return notAllowedReason }
         let comps = url.path.split(separator: "/").map(String.init)
         guard let leaf = comps.last, leaf != ".", leaf != ".." else { return notAllowedReason }
         let parent = "/" + comps.dropLast().joined(separator: "/")
@@ -303,47 +309,62 @@ public enum Cleaner {
         var have = stat()
         guard fstat(fd, &have) == 0 else { return errorString(errno) }
         guard have.st_dev == want.st_dev, have.st_ino == want.st_ino else { return "folder changed during clean" }
-        return leaf.withCString { removeEntry(in: fd, name: $0) }
+        let bound = (resolved == "/" ? "" : resolved) + "/" + leaf
+        guard check(URL(fileURLWithPath: bound)) else { return notAllowedReason }
+        let walk = Walk(dev: device(have), device: device)
+        return leaf.withCString { walk.removeEntry(in: fd, name: $0) }
     }
 
-    /// Removes `name` inside `dirFD`: a directory recursively (fd-relative), anything else unlinked.
-    private static func removeEntry(in dirFD: Int32, name: UnsafePointer<CChar>) -> String? {
-        var st = stat()
-        if fstatat(dirFD, name, &st, AT_SYMLINK_NOFOLLOW) != 0 {
-            return errno == ENOENT ? nil : errorString(errno)
-        }
-        if st.st_mode & S_IFMT == S_IFDIR {
-            let inner = removeTree(in: dirFD, name: name)
-            if unlinkat(dirFD, name, AT_REMOVEDIR) != 0, errno != ENOENT {
-                return inner ?? errorString(errno)
-            }
-            return inner
-        }
-        if unlinkat(dirFD, name, 0) != 0, errno != ENOENT { return errorString(errno) }
-        return nil
-    }
+    /// fd-relative recursive removal pinned to one filesystem.
+    private struct Walk {
+        let dev: dev_t
+        let device: (stat) -> dev_t
 
-    /// Removes everything inside directory `name` (relative to `dirFD`). Opened with O_NOFOLLOW,
-    /// so a directory swapped for a link fails instead of being followed. Continues past errors.
-    private static func removeTree(in dirFD: Int32, name: UnsafePointer<CChar>) -> String? {
-        let fd = openat(dirFD, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
-        guard fd >= 0 else { return errorString(errno) }
-        guard let dir = fdopendir(fd) else { let e = errno; close(fd); return errorString(e) }
-        defer { closedir(dir) }   // closes fd
-        var names: [[CChar]] = []
-        while let ent = readdir(dir) {
-            let len = Int(ent.pointee.d_namlen)
-            let n: [CChar] = withUnsafeBytes(of: ent.pointee.d_name) { buf in
-                buf.prefix(len).map { CChar(bitPattern: $0) } + [0]
+        /// Removes `name` inside `dirFD`: a directory recursively (fd-relative), anything else unlinked.
+        func removeEntry(in dirFD: Int32, name: UnsafePointer<CChar>) -> String? {
+            var st = stat()
+            if fstatat(dirFD, name, &st, AT_SYMLINK_NOFOLLOW) != 0 {
+                return errno == ENOENT ? nil : errorString(errno)
             }
-            if n == [46, 0] || n == [46, 46, 0] { continue }   // "." and ".."
-            names.append(n)
+            if st.st_mode & S_IFMT == S_IFDIR {
+                guard device(st) == dev else { return differentFilesystemReason }
+                let inner = removeTree(in: dirFD, name: name)
+                if inner == differentFilesystemReason { return inner }
+                if unlinkat(dirFD, name, AT_REMOVEDIR) != 0, errno != ENOENT {
+                    return inner ?? errorString(errno)
+                }
+                return inner
+            }
+            if unlinkat(dirFD, name, 0) != 0, errno != ENOENT { return errorString(errno) }
+            return nil
         }
-        var first: String?
-        for n in names {
-            if let e = n.withUnsafeBufferPointer({ removeEntry(in: fd, name: $0.baseAddress!) }) { first = first ?? e }
+
+        /// Removes everything inside directory `name` (relative to `dirFD`). Opened with O_NOFOLLOW,
+        /// so a directory swapped for a link fails instead of being followed; the opened folder must
+        /// still be on `dev`. Continues past errors.
+        func removeTree(in dirFD: Int32, name: UnsafePointer<CChar>) -> String? {
+            let fd = openat(dirFD, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+            guard fd >= 0 else { return errorString(errno) }
+            var st = stat()
+            guard fstat(fd, &st) == 0 else { let e = errno; close(fd); return errorString(e) }
+            guard device(st) == dev else { close(fd); return differentFilesystemReason }
+            guard let dir = fdopendir(fd) else { let e = errno; close(fd); return errorString(e) }
+            defer { closedir(dir) }   // closes fd
+            var names: [[CChar]] = []
+            while let ent = readdir(dir) {
+                let len = Int(ent.pointee.d_namlen)
+                let n: [CChar] = withUnsafeBytes(of: ent.pointee.d_name) { buf in
+                    buf.prefix(len).map { CChar(bitPattern: $0) } + [0]
+                }
+                if n == [46, 0] || n == [46, 46, 0] { continue }   // "." and ".."
+                names.append(n)
+            }
+            var first: String?
+            for n in names {
+                if let e = n.withUnsafeBufferPointer({ removeEntry(in: fd, name: $0.baseAddress!) }) { first = first ?? e }
+            }
+            return first
         }
-        return first
     }
 
     private static func errorString(_ code: Int32) -> String { String(cString: strerror(code)) }
