@@ -369,6 +369,36 @@ func catalogTests() {
 
     // MARK: RunningSet
 
+    test("appleNamesSkippedInUserCaches") {
+        let h = FakeHome(); defer { h.cleanup() }
+        for n in ["Animoji", "AMSDataMigratorTool", "ColorSync", "SomeKit", "sometoold", "CoreThing", "com.foo"] {
+            h.file("Library/Caches/\(n)/x", bytes: 10)
+        }
+        h.dir("System/Library/PrivateFrameworks/SomeKit.framework", in: h.root)
+        h.file("usr/libexec/sometoold", bytes: 10, in: h.root)
+        h.dir("System/Library/CoreServices/CoreThing.app", in: h.root)
+        let got = pathSet(Catalog.items(.userCaches, ctx(h)))
+        expectEqual(got, [p(h.home/"Library/Caches/com.foo")])
+    }
+    test("appleAppSupportFoldersSkippedForElectronCaches") {
+        let h = FakeHome(); defer { h.cleanup() }
+        let s = h.home/"Library/Application Support"
+        for n in ["CloudDocs", "FileProvider", "Knowledge", "Animoji", "MyFwk", "com.appleish", "Slack"] {
+            h.file("Library/Application Support/\(n)/Cache/x", bytes: 10)
+        }
+        h.dir("System/Library/Frameworks/MyFwk.framework", in: h.root)
+        let got = pathSet(Catalog.items(.userCaches, ctx(h)))
+        expectEqual(got.filter { $0.contains("/Application Support/") }, [p(s/"Slack/Cache")])
+    }
+    test("systemCachesSkipAppleNames") {
+        let h = FakeHome(); defer { h.cleanup() }
+        for n in ["ColorSync", "Desktop Pictures", "colorsync2", "com.applex", "com.vendor.y"] {
+            h.file("Library/Caches/\(n)/a", bytes: 10, in: h.root)
+        }
+        h.dir("System/Library/PrivateFrameworks/colorsync2.framework", in: h.root)
+        let items = Catalog.items(.systemCaches, ctx(h))
+        expectEqual(pathSet(items), [p(h.root/"Library/Caches/com.vendor.y")])
+    }
     test("runningSetMatches") {
         let r = RunningSet(bundleIDs: ["com.Foo.App"], processNames: ["brew"])
         expect(r.isRunning(.bundleID("com.foo.app")))

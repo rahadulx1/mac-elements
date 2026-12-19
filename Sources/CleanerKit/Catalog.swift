@@ -53,11 +53,11 @@ public enum Catalog {
 
     /// Ordered claim list for a child of `~/Library/Caches`: developer, then browsers, then
     /// user caches. nil means nobody may touch it (Apple system caches, Elements' own).
-    static func claimant(ofCachesChild name: String, ownBundleID: String) -> CategoryID? {
+    static func claimant(ofCachesChild name: String, ownBundleID: String, root: URL) -> CategoryID? {
         let n = name.lowercased()
         if developerCacheDirs.contains(n) || n.hasPrefix("com.apple.dt.") { return .developer }
         if browserCacheDirs.contains(n) { return .browsers }
-        return isUserCacheAllowed(n, ownBundleID: ownBundleID) ? .userCaches : nil
+        return isUserCacheAllowed(name, ownBundleID: ownBundleID, root: root) ? .userCaches : nil
     }
 
     static let developerCacheDirs: Set<String> = [
@@ -73,21 +73,40 @@ public enum Catalog {
         "com.apple.music", "com.apple.podcasts", "com.apple.tv", "com.apple.appstore", "com.apple.helpd",
     ]
 
-    /// Apple system caches in `~/Library/Caches` without a `com.apple.` name (lowercased).
-    /// Any other `com.apple*` name (no dot) is skipped too.
+    /// Apple folders (lowercased) whose names carry no `com.apple.` prefix, in `~/Library/Caches`,
+    /// `~/Library/Application Support` and `/Library/Caches`. Any other `com.apple*` name is skipped too.
     static let appleSystemCacheDirs: Set<String> = [
         "geoservices", "metadata", "passkit", "familycircled", "siritts", "cloudkit", "familycircle",
         "colorsync", "siri", "sharedfilelistd", "storeassetd", "gamekit", "icloudmailagent",
         "duetexpertcenter", "addressbook", "fontregistry", "mobilesoftwareupdate",
+        "animoji", "amsdatamigratortool", "desktop pictures", "knowledge", "clouddocs", "fileprovider",
+        "callhistorydb", "callhistorytransactions", "facetime", "music", "homeenergyd", "icdd",
     ]
 
-    /// `n` lowercased. Third-party, or an allowlisted Apple cache; never Elements' own.
-    private static func isUserCacheAllowed(_ n: String, ownBundleID: String) -> Bool {
+    /// Apple's by name: in `appleSystemCacheDirs` (case-insensitive), or named after something the
+    /// OS ships under `root` (a framework, private framework, `/usr/libexec` tool, CoreServices app
+    /// or bundled app). The name is tried as is and lowercased.
+    static func isAppleName(_ name: String, root: URL) -> Bool {
+        if appleSystemCacheDirs.contains(name.lowercased()) { return true }
+        guard !name.isEmpty, !name.contains("/"), name != ".", name != ".." else { return true }
+        for n in Set([name, name.lowercased()]) {
+            for rel in ["System/Library/Frameworks/\(n).framework", "System/Library/PrivateFrameworks/\(n).framework",
+                        "usr/libexec/\(n)", "System/Library/CoreServices/\(n).app", "System/Applications/\(n).app"] {
+                var st = stat()
+                if lstat((root / rel).path, &st) == 0 { return true }
+            }
+        }
+        return false
+    }
+
+    /// Third-party, or an allowlisted Apple cache; never Elements' own.
+    private static func isUserCacheAllowed(_ name: String, ownBundleID: String, root: URL) -> Bool {
+        let n = name.lowercased()
         let own = ownBundleID.lowercased()
         if !own.isEmpty, n == own || n.hasPrefix(own + ".") { return false }
-        if appleSystemCacheDirs.contains(n) { return false }
         if n.hasPrefix("com.apple.") { return appleAllowlist.contains(n) || n.hasPrefix("com.apple.iwork.") }
-        return !n.hasPrefix("com.apple")
+        if n.hasPrefix("com.apple") { return false }
+        return !isAppleName(name, root: root)
     }
 
     // MARK: - Application Support caches (rule E)
@@ -98,11 +117,11 @@ public enum Catalog {
     ]
     static let devAppDirs: Set<String> = ["code", "cursor", "windsurf"]
 
-    private static func electronCategory(ofApp name: String) -> CategoryID? {
+    private static func electronCategory(ofApp name: String, root: URL) -> CategoryID? {
         let n = name.lowercased()
         if browserAppDirs.contains(n) { return .browsers }
         if devAppDirs.contains(n) { return .developer }
-        if n.hasPrefix("com.apple.") { return nil }
+        if n.hasPrefix("com.apple") || isAppleName(name, root: root) { return nil }
         return .userCaches
     }
 
@@ -110,7 +129,7 @@ public enum Catalog {
     /// `logs` only for the VS Code family.
     private static func electronCaches(_ b: inout Builder) {
         let support = b.home / "Library/Application Support"
-        for app in entries(support) where electronCategory(ofApp: app) == b.category {
+        for app in entries(support) where electronCategory(ofApp: app, root: b.ctx.env.root) == b.category {
             let names = b.category == .developer
                 ? PathRules.electronCacheNames
                 : PathRules.electronCacheNames.filter { $0 != "logs" }
@@ -135,7 +154,7 @@ public enum Catalog {
     private static func userCaches(_ b: inout Builder) {
         let caches = b.home / "Library/Caches"
         for name in entries(caches)
-        where claimant(ofCachesChild: name, ownBundleID: b.ctx.env.ownBundleID) == .userCaches {
+        where claimant(ofCachesChild: name, ownBundleID: b.ctx.env.ownBundleID, root: b.ctx.env.root) == .userCaches {
             if name.lowercased() == "com.apple.appstore" {
                 // Only the URL-cache content (spec).
                 b.addChildren(of: caches / name) { $0.hasPrefix("Cache.db") || $0 == "fsCachedData" }
@@ -145,7 +164,7 @@ public enum Catalog {
         }
         if b.ctx.hasFullDiskAccess {
             let containers = b.home / "Library/Containers"
-            for c in entries(containers) where containerClaimant(c, b.ctx.env.ownBundleID) == .userCaches {
+            for c in entries(containers) where containerClaimant(c, b.ctx.env.ownBundleID, b.ctx.env.root) == .userCaches {
                 b.addChildren(of: containers / c / "Data/Library/Caches")
             }
             let groups = b.home / "Library/Group Containers"
@@ -168,11 +187,11 @@ public enum Catalog {
 
     /// Who may clean `~/Library/Containers/<name>/Data/Library/Caches`. Apple containers follow the
     /// user-caches allowlist, except `com.apple.appstore` (its cache is filtered by file name above).
-    private static func containerClaimant(_ name: String, _ own: String) -> CategoryID? {
+    private static func containerClaimant(_ name: String, _ own: String, _ root: URL) -> CategoryID? {
         let n = name.lowercased()
         if n == "com.apple.safari" { return .browsers }
         if n == "com.apple.appstore" { return nil }
-        return isUserCacheAllowed(n, ownBundleID: own) ? .userCaches : nil
+        return isUserCacheAllowed(name, ownBundleID: own, root: root) ? .userCaches : nil
     }
 
     private static func logs(_ b: inout Builder) {
@@ -195,7 +214,7 @@ public enum Catalog {
         b.addChildren(of: b.home / ".m2/repository", defaultSelected: false)
         let caches = b.home / "Library/Caches"
         for name in entries(caches)
-        where claimant(ofCachesChild: name, ownBundleID: b.ctx.env.ownBundleID) == .developer {
+        where claimant(ofCachesChild: name, ownBundleID: b.ctx.env.ownBundleID, root: b.ctx.env.root) == .developer {
             b.addChildren(of: caches / name)
         }
         electronCaches(&b)
@@ -204,7 +223,7 @@ public enum Catalog {
     private static func browsers(_ b: inout Builder) {
         let caches = b.home / "Library/Caches"
         for name in entries(caches)
-        where claimant(ofCachesChild: name, ownBundleID: b.ctx.env.ownBundleID) == .browsers {
+        where claimant(ofCachesChild: name, ownBundleID: b.ctx.env.ownBundleID, root: b.ctx.env.root) == .browsers {
             if name.lowercased() == "firefox" {
                 let profiles = caches / name / "Profiles"
                 for prof in entries(profiles) where isRealDir(profiles / prof) {
@@ -234,7 +253,8 @@ public enum Catalog {
 
     private static func systemCaches(_ b: inout Builder) {
         let r = b.ctx.env.root
-        b.addChildren(of: r / "Library/Caches", needsAdmin: true) { !$0.lowercased().hasPrefix("com.apple.") }
+        let caches = r / "Library/Caches"
+        b.addChildren(of: caches, needsAdmin: true) { isThirdPartySystemCache($0, in: caches, root: r) }
         b.addChildren(of: r / "Library/Logs", needsAdmin: true)
         b.addChildren(of: r / "private/var/log", needsAdmin: true, where: isRotatedLog)
         let cutoff = b.ctx.now.addingTimeInterval(-7 * 86400)
@@ -242,6 +262,21 @@ public enum Catalog {
         for name in entries(asl) where name.lowercased().hasSuffix(".asl") {
             if let m = modificationDate(asl / name), m < cutoff { b.add(asl / name, needsAdmin: true) }
         }
+    }
+
+    /// A `/Library/Caches` child that isn't Apple's: no `com.apple*` name, no Apple name
+    /// (`isAppleName`), and not owned by a system role account (uid 1...499, e.g. `_iconservices`).
+    static func isThirdPartySystemCache(_ name: String, in dir: URL, root: URL,
+                                        ownerUID: (URL) -> uid_t? = lstatOwner) -> Bool {
+        if name.lowercased().hasPrefix("com.apple") || isAppleName(name, root: root) { return false }
+        guard let uid = ownerUID(dir / name) else { return false }
+        return !(1...499).contains(uid)
+    }
+
+    /// `lstat` owner uid; nil when it can't be read.
+    static func lstatOwner(_ url: URL) -> uid_t? {
+        var st = stat()
+        return lstat(url.path, &st) == 0 ? st.st_uid : nil
     }
 
     /// `*.gz`, `*.bz2`, or a rotated `*.N` name. Live logs are left alone.

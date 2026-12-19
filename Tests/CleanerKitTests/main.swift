@@ -7,6 +7,7 @@ ownershipTests()
 leftoverTests()
 toolItemsTests()
 deleterTests()
+internalTests()
 
 if failures > 0 {
     print("FAILED: \(failures) failure(s)")
