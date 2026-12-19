@@ -11,6 +11,7 @@ deleterTests()
 extraCategoryTests()
 devCategoryTests()
 internalTests()
+fileToolsTests()
 
 if failures > 0 {
     print("FAILED: \(failures) failure(s)")

@@ -55,6 +55,12 @@ struct CleanerPage: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
             Spacer()
+            Picker("Auto-clean", selection: $c.schedule) {
+                ForEach(CleanerController.Schedule.allCases) { Text($0.title).tag($0) }
+            }
+            .fixedSize()
+            .help(c.nextAutoClean.map { "Cleans the default selection in the background. Next: \($0.formatted(date: .abbreviated, time: .omitted))" }
+                  ?? "Clean the default selection automatically, weekly or monthly")
             if c.isScanning {
                 Button("Stop") { c.cancelScan() }
             } else {

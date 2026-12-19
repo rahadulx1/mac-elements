@@ -106,6 +106,7 @@ private struct BatteryLabel: View {
 struct BluetoothPage: View {
     @ObservedObject private var bt = BluetoothController.shared
     @ObservedObject private var alerts = LowBatteryAlerts.shared
+    @ObservedObject private var notifier = Notifier.shared
 
     var body: some View {
         Form {
@@ -133,11 +134,11 @@ struct BluetoothPage: View {
                     ForEach(LowBatteryAlerts.thresholds, id: \.self) { Text("\($0)%").tag($0) }
                 }
                 .disabled(!alerts.enabled)
-                if alerts.enabled && alerts.notificationsDenied {
+                if alerts.enabled && notifier.denied {
                     HStack {
                         Text("Notifications are off for Elements.").foregroundStyle(.secondary)
                         Spacer()
-                        Button("Open Settings") { alerts.openNotificationSettings() }
+                        Button("Open Settings") { notifier.openSettings() }
                     }
                 }
                 HStack {
@@ -167,11 +168,22 @@ struct BluetoothPage: View {
                             bt.toggle(d.id)
                         }
                         .disabled(bt.busy.contains(d.id) || !bt.poweredOn)
+                        Menu {
+                            Toggle("Auto-connect at startup and wake",
+                                   isOn: Binding(get: { bt.isAutoConnect(d.id) }, set: { bt.setAutoConnect(d.id, $0) }))
+                            Toggle("Battery in the menu bar",
+                                   isOn: Binding(get: { bt.isMenuBarBattery(d.id) }, set: { bt.setMenuBarBattery(d.id, $0) }))
+                        } label: {
+                            Image(systemName: "ellipsis.circle")
+                        }
+                        .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                        .help("Auto-connect and menu bar battery")
                         Toggle("Show in menu", isOn: Binding(get: { bt.isShown(d.id) }, set: { bt.setShown(d.id, $0) }))
                             .toggleStyle(.switch).labelsHidden()
                             .help("Show in the menu bar panel")
                     }
                 }
+                Toggle("Switch sound to headphones when they connect", isOn: $bt.switchAudio)
             } header: {
                 Text("Paired devices")
             } footer: {
@@ -191,6 +203,8 @@ struct BluetoothPage: View {
     private func detail(_ d: BluetoothController.Device) -> String {
         var parts = [d.connected ? "Connected" : "Not connected"]
         if let t = d.battery?.text { parts.append("Battery \(t)") }
+        if bt.isAutoConnect(d.id) { parts.append("Auto-connect") }
+        if bt.isMenuBarBattery(d.id) { parts.append("In menu bar") }
         return parts.joined(separator: " · ")
     }
 }

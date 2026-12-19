@@ -13,7 +13,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         _ = LightingController.shared
         StatusItemController.shared.install()
+        Notifier.shared.start()
         LowBatteryAlerts.shared.start()
+        BluetoothController.shared.start()
+        StatsController.shared.alertsChanged() // alerts can read stats now that notifications are set up
+        HotKeys.shared.start()
+        UpdateChecker.shared.start()
+        if (UserDefaults.standard.string(forKey: "cleaner.schedule") ?? "off") != "off" { CleanerController.shared.startSchedule() }
+        _ = ClipboardHistory.shared
         if !UserDefaults.standard.bool(forKey: "didShowWindow") {
             UserDefaults.standard.set(true, forKey: "didShowWindow")
             WindowController.shared.show()

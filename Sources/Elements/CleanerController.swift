@@ -30,6 +30,20 @@ final class CleanerController: ObservableObject {
     @Published private(set) var quickPending = false
     /// The last quick clean's scan found nothing to delete.
     @Published private(set) var quickFoundNothing = false
+
+    enum Schedule: String, CaseIterable, Identifiable {
+        case off, weekly, monthly
+        var id: String { rawValue }
+        var title: String { rawValue.capitalized }
+        var days: Double? { self == .weekly ? 7 : self == .monthly ? 30 : nil }
+    }
+    /// Automatic quick clean in the background.
+    @Published var schedule: Schedule {
+        didSet { UserDefaults.standard.set(schedule.rawValue, forKey: "cleaner.schedule"); startSchedule() }
+    }
+    @Published private(set) var lastAutoClean: Date?
+    private var scheduleTimer: Timer?
+    private var scheduledRun = false
     /// Items whose app was open at Clean time; cleaned automatically once that app quits.
     @Published private(set) var waiting: [CleanItem] = []
     private var waitObserver: NSObjectProtocol?
@@ -42,6 +56,36 @@ final class CleanerController: ObservableObject {
 
     private init() {
         hasFullDiskAccess = Scanner.fullDiskAccessGranted(home: FileManager.default.homeDirectoryForCurrentUser)
+        schedule = Schedule(rawValue: UserDefaults.standard.string(forKey: "cleaner.schedule") ?? "") ?? .off
+        lastAutoClean = UserDefaults.standard.object(forKey: "cleaner.lastAuto") as? Date
+    }
+
+    // MARK: - Scheduled clean
+
+    /// Checks a few minutes after launch, then every 6 hours, whether a scheduled clean is due.
+    func startSchedule() {
+        scheduleTimer?.invalidate()
+        scheduleTimer = nil
+        guard schedule != .off else { return }
+        if lastAutoClean == nil { lastAutoClean = Date(); UserDefaults.standard.set(lastAutoClean, forKey: "cleaner.lastAuto") }
+        let t = Timer(timeInterval: 6 * 3600, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.runScheduledIfDue() } }
+        t.tolerance = 1800
+        RunLoop.main.add(t, forMode: .common)
+        scheduleTimer = t
+        DispatchQueue.main.asyncAfter(deadline: .now() + 180) { MainActor.assumeIsolated { self.runScheduledIfDue() } }
+    }
+
+    var nextAutoClean: Date? {
+        guard let days = schedule.days else { return nil }
+        return (lastAutoClean ?? Date()).addingTimeInterval(days * 86_400)
+    }
+
+    private func runScheduledIfDue() {
+        guard let next = nextAutoClean, Date() >= next, !isScanning, !isCleaning else { return }
+        lastAutoClean = Date()
+        UserDefaults.standard.set(lastAutoClean, forKey: "cleaner.lastAuto")
+        scheduledRun = true
+        quickClean()
     }
 
     // MARK: - Menu bar quick clean
@@ -127,13 +171,14 @@ final class CleanerController: ObservableObject {
         phase = lastReport.map(Phase.done) ?? .idle
         if quickPending {
             quickPending = false
-            if selectedItems.isEmpty { quickFoundNothing = true } else { clean() }
+            if selectedItems.isEmpty { quickFoundNothing = true; scheduledRun = false } else { clean() }
         }
     }
 
     func cancelScan() {
         guard isScanning else { return }
         quickPending = false
+        scheduledRun = false
         cancelFlag?.cancel()
         generation += 1
         pending = []
@@ -171,6 +216,14 @@ final class CleanerController: ObservableObject {
     private func finishClean(_ report: CleanReport, rescan: Bool) {
         progress = nil
         lastReport = report
+        if scheduledRun {
+            scheduledRun = false
+            if report.freedBytes > 0 {
+                Notifier.shared.post(id: "cleaner.scheduled", title: "Elements cleaned your Mac",
+                                     body: "Scheduled clean freed \(ByteCountFormatter.string(fromByteCount: Int64(report.freedBytes), countStyle: .file)).",
+                                     action: .page(.cleaner))
+            }
+        }
         if rescan { addWaiting(report.deferred) }
         phase = .done(report)
         guard rescan else { return }   // a preview changed nothing

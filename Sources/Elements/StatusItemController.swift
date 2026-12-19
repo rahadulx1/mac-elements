@@ -32,9 +32,9 @@ final class StatusItemController: NSObject, NSWindowDelegate {
         self.item = item
 
         StatsController.shared.$labelItems
-            .combineLatest(KeyEngine.shared.$enabled)
+            .combineLatest(BluetoothController.shared.$menuBarItems, KeyEngine.shared.$enabled)
             .removeDuplicates { $0 == $1 }
-            .sink { [weak self] items, enabled in self?.updateImage(items: items, keyboardOn: enabled) }
+            .sink { [weak self] stats, battery, enabled in self?.updateImage(items: battery + stats, keyboardOn: enabled) }
             .store(in: &subscriptions)
     }
 
@@ -59,7 +59,7 @@ final class StatusItemController: NSObject, NSWindowDelegate {
 
     // MARK: - Panel
 
-    @objc private func togglePanel() {
+    @objc func togglePanel() {
         if panel != nil { closePanel(); return }
         // The click that took focus away (and so closed the panel) must not reopen it.
         guard Date().timeIntervalSince(lastClosed) > 0.25 else { return }
@@ -175,7 +175,7 @@ enum StatusImage {
     private static let font = NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .medium)
     private static let small = NSFont.monospacedDigitSystemFont(ofSize: 9, weight: .medium)
     private static let symbolConfig = NSImage.SymbolConfiguration(pointSize: 13, weight: .medium)
-    private static var symbols: [Metric: NSImage] = [:]
+    private static var symbols: [String: NSImage] = [:]
 
     /// Fixed width for the stacked speed text, so the bar doesn't jump.
     private static let networkWidth: CGFloat = {
@@ -183,10 +183,10 @@ enum StatusImage {
         return ceil(samples.map { ($0 as NSString).size(withAttributes: [.font: small]).width }.max() ?? 0)
     }()
 
-    private static func symbol(_ m: Metric) -> NSImage? {
-        if let s = symbols[m] { return s }
-        let s = NSImage(systemSymbolName: m.symbolName, accessibilityDescription: nil)?.withSymbolConfiguration(symbolConfig)
-        symbols[m] = s
+    private static func symbol(_ name: String) -> NSImage? {
+        if let s = symbols[name] { return s }
+        let s = NSImage(systemSymbolName: name, accessibilityDescription: nil)?.withSymbolConfiguration(symbolConfig)
+        symbols[name] = s
         return s
     }
 
@@ -214,7 +214,7 @@ enum StatusImage {
             } else {
                 let text = item.text as NSString
                 let textSize = text.size(withAttributes: attrs)
-                let sym = symbol(item.metric)
+                let sym = symbol(item.symbol)
                 let symSize = sym?.size ?? .zero
                 let symGap: CGFloat = sym == nil ? 0 : 2
                 parts.append((ceil(symSize.width + symGap + textSize.width), { x in

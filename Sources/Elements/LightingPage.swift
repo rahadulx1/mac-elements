@@ -33,6 +33,17 @@ struct LightingPage: View {
                 .disabled(c.isOff)
                 .opacity(c.isOff ? 0.45 : 1)
                 Divider()
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Reactions").font(.headline)
+                    Toggle("Turn off when the screen locks or sleeps", isOn: $c.offWhenLocked)
+                    Toggle("Breathe red when a battery is low", isOn: $c.redOnLowBattery)
+                        .help("A connected Bluetooth device, or this Mac on battery, at or below the low battery level")
+                    Toggle("Show CPU load (green → yellow → red)", isOn: $c.showCPULoad)
+                    Text("Reactions show on the mouse without changing your saved lighting.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                .disabled(c.isOff).opacity(c.isOff ? 0.45 : 1)
+                Divider()
                 presetsSection
                 HStack { Button("Re-apply") { c.reapply() } }
             }

@@ -8,9 +8,18 @@ final class StatsController: ObservableObject {
 
     /// One metric as drawn in the menu bar. Network carries two stacked lines (up, down).
     struct LabelItem: Hashable {
-        let metric: Metric
+        /// nil for items that aren't system stats (a Bluetooth device's battery).
+        let metric: Metric?
+        let symbol: String
         let text: String
         var text2: String?
+
+        init(metric: Metric?, symbol: String? = nil, text: String, text2: String? = nil) {
+            self.metric = metric
+            self.symbol = symbol ?? metric?.symbolName ?? "circle"
+            self.text = text
+            self.text2 = text2
+        }
     }
 
     /// The latest reading. Not published: views observe the formatted values below, which change far less
@@ -34,6 +43,13 @@ final class StatsController: ObservableObject {
     /// Seconds between readings.
     static let intervals: [Double] = [1, 2, 5]
     @Published private(set) var interval: Double
+    /// The MacBook battery, read while the panel is open; nil on desktops.
+    @Published private(set) var macBattery: MacBattery?
+    /// Last readings for the panel's graphs (oldest first), kept while stats are sampled.
+    private(set) var cpuHistory: [Double] = []
+    private(set) var netHistory: [(down: Double, up: Double)] = []
+    static let historyLength = 60
+    private var timerInterval: Double = 0
 
     private init() {
         let raw = UserDefaults.standard.stringArray(forKey: defaultsKey) ?? []
@@ -86,15 +102,19 @@ final class StatsController: ObservableObject {
         publish()
     }
 
-    /// What a reading must include: the menu bar's metrics, or everything while the panel shows them all.
-    private var needed: Set<Metric> { panelVisible ? Set(Metric.allCases) : selected }
+    /// What a reading must include: the menu bar's metrics and the alerts', or everything while the panel is open.
+    private var needed: Set<Metric> {
+        panelVisible ? Set(Metric.allCases) : selected.union(SystemAlerts.shared.metrics).union(lightingNeedsCPU ? [.cpu] : [])
+    }
+    private var lightingNeedsCPU: Bool { LightingController.shared.showCPULoad }
+
+    /// Called when an alert is switched on or off.
+    func alertsChanged() { updateTimer() }
 
     func setInterval(_ seconds: Double) {
         guard Self.intervals.contains(seconds), seconds != interval else { return }
         interval = seconds
         UserDefaults.standard.set(seconds, forKey: intervalKey)
-        timer?.invalidate()
-        timer = nil
         updateTimer()
     }
 
@@ -107,23 +127,30 @@ final class StatsController: ObservableObject {
     }
 
     private func updateTimer() {
-        let running = (!selected.isEmpty || panelVisible) && !paused
-        if running && timer == nil {
-            snapshot = sampler.sample(needed) // fresh CPU baseline, so the first value covers a short, recent window
-            let t = Timer(fire: Date().addingTimeInterval(0.7), interval: interval, repeats: true) { [weak self] _ in
-                MainActor.assumeIsolated { self?.tick() }
-            }
-            t.tolerance = interval * 0.25
-            RunLoop.main.add(t, forMode: .common)
-            timer = t
-        } else if !running {
-            timer?.invalidate()
+        let running = !needed.isEmpty && !paused
+        // Only alerts listening: a slow 30 s reading is plenty for minutes-long conditions.
+        let seconds = (!selected.isEmpty || panelVisible || lightingNeedsCPU) ? interval : 30
+        if let t = timer, !running || seconds != timerInterval {
+            t.invalidate()
             timer = nil
         }
+        guard running, timer == nil else { return }
+        snapshot = sampler.sample(needed) // fresh CPU baseline, so the first value covers a short, recent window
+        timerInterval = seconds
+        let t = Timer(fire: Date().addingTimeInterval(0.7), interval: seconds, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.tick() }
+        }
+        t.tolerance = seconds * 0.25
+        RunLoop.main.add(t, forMode: .common)
+        timer = t
     }
 
     private func tick() {
         snapshot = sampler.sample(needed)
+        if let c = snapshot.cpuPercent { Self.push(&cpuHistory, c) }
+        if let d = snapshot.downloadBytesPerSec, let u = snapshot.uploadBytesPerSec { Self.push(&netHistory, (d, u)) }
+        SystemAlerts.shared.observe(snapshot)
+        if let c = snapshot.cpuPercent { LightingController.shared.cpuChanged(c) }
         publish()
     }
 
@@ -138,8 +165,15 @@ final class StatsController: ObservableObject {
         }
         if items != labelItems { labelItems = items }
         guard panelVisible else { return }
+        let battery = MacBattery.read()
+        if battery != macBattery { macBattery = battery }
         let values = Dictionary(uniqueKeysWithValues: Metric.allCases.map { ($0, StatsFormat.value($0, snapshot)) })
         if values != panelValues { panelValues = values }
+    }
+
+    private static func push<T>(_ a: inout [T], _ v: T) {
+        a.append(v)
+        if a.count > historyLength { a.removeFirst(a.count - historyLength) }
     }
 
     /// Re-reads free disk space immediately (the sampler otherwise refreshes it every 30 s), e.g. after a clean.

@@ -2,7 +2,7 @@ import SwiftUI
 
 /// A block of the menu bar panel. The panel shows the visible ones in `PanelSettings.order`.
 enum PanelSection: String, CaseIterable, Identifiable {
-    case controls, system, cleaner, bluetooth, startup
+    case controls, system, cleaner, bluetooth, utilities, startup
     var id: String { rawValue }
 
     var title: String {
@@ -11,6 +11,7 @@ enum PanelSection: String, CaseIterable, Identifiable {
         case .system: return "System stats"
         case .cleaner: return "Junk cleaner"
         case .bluetooth: return "Bluetooth"
+        case .utilities: return "Utilities (keep awake, desktop icons, clipboard)"
         case .startup: return "Launch at login"
         }
     }
@@ -21,12 +22,13 @@ enum PanelSection: String, CaseIterable, Identifiable {
         case .system: return "gauge.with.dots.needle.33percent"
         case .cleaner: return "sparkles"
         case .bluetooth: return "antenna.radiowaves.left.and.right"
+        case .utilities: return "wrench.and.screwdriver"
         case .startup: return "power"
         }
     }
 
     /// Sections with a header that folds them away.
-    var collapsible: Bool { self == .system || self == .bluetooth }
+    var collapsible: Bool { self == .system || self == .bluetooth || self == .utilities }
 }
 
 enum PanelGlass: String, CaseIterable, Identifiable {
@@ -75,7 +77,7 @@ enum PanelDensity: String, CaseIterable, Identifiable {
 @MainActor
 final class PanelSettings: ObservableObject {
     static let shared = PanelSettings()
-    static let defaultOrder: [PanelSection] = [.bluetooth, .system, .cleaner, .controls, .startup]
+    static let defaultOrder: [PanelSection] = [.bluetooth, .system, .cleaner, .utilities, .controls, .startup]
     /// Bumped when `defaultOrder` changes, so a saved order from before is replaced once.
     private static let orderVersion = 2
 
@@ -115,8 +117,14 @@ final class PanelSettings: ObservableObject {
     /// Saved order with unknown entries dropped, duplicates removed and new sections appended.
     static func normalized(_ saved: [PanelSection]) -> [PanelSection] {
         var seen = Set<PanelSection>()
-        let kept = saved.filter { seen.insert($0).inserted }
-        return kept + defaultOrder.filter { !seen.contains($0) }
+        var out = saved.filter { seen.insert($0).inserted }
+        // A section added in a newer version goes after the one it follows by default.
+        for (i, s) in defaultOrder.enumerated() where !seen.contains(s) {
+            let after = defaultOrder[..<i].last { out.contains($0) }
+            out.insert(s, at: after.flatMap { out.firstIndex(of: $0) }.map { $0 + 1 } ?? 0)
+            seen.insert(s)
+        }
+        return out
     }
 
     var visibleSections: [PanelSection] { order.filter { !hidden.contains($0) } }

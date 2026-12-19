@@ -6,6 +6,13 @@ import SwiftUI
 final class WindowController: NSObject, NSWindowDelegate {
     static let shared = WindowController()
     private var window: NSWindow?
+    /// The selected page; kept between openings of the window.
+    private let nav = Local<Page?>(.keyboard)
+
+    func show(page: Page) {
+        nav.value = page
+        show()
+    }
 
     func show() {
         if window == nil {
@@ -15,7 +22,7 @@ final class WindowController: NSObject, NSWindowDelegate {
             w.title = "Elements"
             w.isReleasedWhenClosed = false
             w.delegate = self
-            w.contentView = NSHostingView(rootView: MainWindow())
+            w.contentView = NSHostingView(rootView: MainWindow(nav: nav))
             w.setFrameAutosaveName("ElementsMainWindow")
             if !w.setFrameUsingName("ElementsMainWindow") { w.center() }
             window = w

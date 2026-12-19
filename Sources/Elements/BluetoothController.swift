@@ -26,10 +26,20 @@ final class BluetoothController: ObservableObject {
     @Published private(set) var lastError: String?
     /// Devices shown in the menu bar panel.
     @Published private(set) var shown: Set<String>
+    /// Devices reconnected at startup and after sleep.
+    @Published private(set) var autoConnect: Set<String>
+    /// Devices whose battery shows in the menu bar.
+    @Published private(set) var menuBarBattery: Set<String>
+    /// Connecting headphones or a speaker also makes it the sound output.
+    @Published var switchAudio: Bool { didSet { defaults.set(switchAudio, forKey: Keys.switchAudio) } }
+    /// Menu bar battery readings: (device symbol, "45%").
+    @Published private(set) var menuBarItems: [StatsController.LabelItem] = []
 
     private enum Keys {
-        static let shown = "bluetooth.shownDevices"
+        static let shown = "bluetooth.shownDevices", autoConnect = "bluetooth.autoConnect"
+        static let menuBarBattery = "bluetooth.menuBarBattery", switchAudio = "bluetooth.switchAudio"
     }
+    private var backgroundTimer: Timer?
     private let defaults = UserDefaults.standard
     private var watchers = 0
     private var timer: Timer?
@@ -39,6 +49,64 @@ final class BluetoothController: ObservableObject {
 
     private init() {
         shown = Set(defaults.stringArray(forKey: Keys.shown) ?? [])
+        autoConnect = Set(defaults.stringArray(forKey: Keys.autoConnect) ?? [])
+        menuBarBattery = Set(defaults.stringArray(forKey: Keys.menuBarBattery) ?? [])
+        switchAudio = defaults.object(forKey: Keys.switchAudio) as? Bool ?? true
+    }
+
+    /// App launch: auto-connect now and after every wake; start the background battery reads if needed.
+    func start() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { MainActor.assumeIsolated { self.connectAutoDevices() } }
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil,
+                                                          queue: .main) { [weak self] _ in
+            // Bluetooth needs a few seconds after wake before connections succeed.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 6) { MainActor.assumeIsolated { self?.connectAutoDevices() } }
+        }
+        updateBackgroundTimer()
+    }
+
+    func isAutoConnect(_ id: String) -> Bool { autoConnect.contains(id) }
+    func setAutoConnect(_ id: String, _ on: Bool) {
+        if on { autoConnect.insert(id) } else { autoConnect.remove(id) }
+        defaults.set(Array(autoConnect).sorted(), forKey: Keys.autoConnect)
+    }
+
+    func isMenuBarBattery(_ id: String) -> Bool { menuBarBattery.contains(id) }
+    func setMenuBarBattery(_ id: String, _ on: Bool) {
+        if on { menuBarBattery.insert(id) } else { menuBarBattery.remove(id) }
+        defaults.set(Array(menuBarBattery).sorted(), forKey: Keys.menuBarBattery)
+        updateBackgroundTimer()
+        refresh()
+    }
+
+    /// Battery levels change over minutes: one read every 5 minutes serves the alerts and the menu bar.
+    func updateBackgroundTimer() {
+        let needed = LowBatteryAlerts.shared.enabled || !menuBarBattery.isEmpty || LightingController.shared.redOnLowBattery
+        if needed, backgroundTimer == nil {
+            let t = Timer(timeInterval: 300, repeats: true) { [weak self] _ in
+                MainActor.assumeIsolated { self?.refreshInBackground() }
+            }
+            t.tolerance = 60
+            RunLoop.main.add(t, forMode: .common)
+            backgroundTimer = t
+            refreshInBackground()
+        } else if !needed {
+            backgroundTimer?.invalidate()
+            backgroundTimer = nil
+            if !menuBarItems.isEmpty { menuBarItems = [] }
+        }
+    }
+
+    private func connectAutoDevices() {
+        guard !autoConnect.isEmpty,
+              IOBluetoothHostController.default()?.powerState == kBluetoothHCIPowerStateON else { return }
+        let paired = (IOBluetoothDevice.pairedDevices() as? [IOBluetoothDevice]) ?? []
+        let targets = paired.filter { d in
+            d.addressString.map { autoConnect.contains(BluetoothBattery.normalize(address: $0)) } ?? false && !d.isConnected()
+        }
+        for d in targets {
+            if let raw = d.addressString { toggle(BluetoothBattery.normalize(address: raw)) }
+        }
     }
 
     var shownDevices: [Device] { devices.filter { shown.contains($0.id) } }
@@ -101,6 +169,16 @@ final class BluetoothController: ObservableObject {
         }
         if list != devices { devices = list }
         LowBatteryAlerts.shared.check(list)
+        let limit = LowBatteryAlerts.shared.threshold
+        let mac = MacBattery.read()
+        let low = list.contains { $0.connected && ($0.battery?.lowest ?? 100) <= limit }
+            || (mac.map { $0.percent <= limit && !$0.charging && !$0.onAC } ?? false)
+        LightingController.shared.setLowBattery(low)
+        let items = list.filter { menuBarBattery.contains($0.id) && $0.connected }.compactMap { d -> StatsController.LabelItem? in
+            guard let level = d.battery?.lowest else { return nil }
+            return StatsController.LabelItem(metric: nil, symbol: d.symbol, text: "\(level)%")
+        }
+        if items != menuBarItems { menuBarItems = items }
         refreshProfilerBatteryIfNeeded(missing: list.contains { $0.connected && $0.battery == nil })
     }
 
@@ -124,11 +202,19 @@ final class BluetoothController: ObservableObject {
                     if result != kIOReturnSuccess {
                         self.lastError = wasConnected ? "Couldn't disconnect \(name)."
                             : "Couldn't connect \(name). Is it on and nearby?"
+                    } else if !wasConnected, self.switchAudio, box.isAudio {
+                        Self.selectOutput(named: name)
                     }
                     self.refresh()
                 }
             }
         }
+    }
+
+    /// The headphones' output appears a moment after the Bluetooth link: retry for up to 10 seconds.
+    private static func selectOutput(named name: String, attempt: Int = 0) {
+        if AudioOutput.select(named: name) || attempt >= 10 { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { selectOutput(named: name, attempt: attempt + 1) }
     }
 
     func openBluetoothSettings() {
@@ -220,5 +306,10 @@ final class BluetoothController: ObservableObject {
 /// Carries an IOBluetoothDevice to the background queue for the blocking connect/disconnect call.
 private final class DeviceBox: @unchecked Sendable {
     let device: IOBluetoothDevice
-    init(_ d: IOBluetoothDevice) { device = d }
+    let isAudio: Bool
+    init(_ d: IOBluetoothDevice) {
+        device = d
+        isAudio = d.deviceClassMajor == BluetoothDeviceClassMajor(kBluetoothDeviceClassMajorAudio)
+            || (d.name ?? "").lowercased().contains("airpods")
+    }
 }

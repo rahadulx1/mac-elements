@@ -5,12 +5,78 @@ struct GeneralPage: View {
     @ObservedObject private var login = LaunchAtLogin.shared
     @ObservedObject private var lights = LightingController.shared
     @StateObject private var ax = Local(AXIsProcessTrusted())
+    @ObservedObject private var hotkeys = HotKeys.shared
+    @ObservedObject private var alerts = SystemAlerts.shared
+    @ObservedObject private var updates = UpdateChecker.shared
+    @ObservedObject private var notifier = Notifier.shared
+    @StateObject private var capture = KeyCapture()
+    @StateObject private var recording = Local<HotKeys.Action?>(nil)
 
     var body: some View {
         Form {
             Section("Startup") {
                 Toggle("Launch at login", isOn: $login.isEnabled)
                 if let e = login.lastError { Text(e).font(.caption).foregroundStyle(.red) }
+            }
+            Section {
+                ForEach(HotKeys.Action.allCases) { a in
+                    HStack {
+                        Text(a.title)
+                        Spacer()
+                        if hotkeys.failed.contains(a) {
+                            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                                .help("Another app already uses this shortcut")
+                        }
+                        Button(capture.capturing && recording.value == a ? (capture.hint ?? "Press…") : (hotkeys.shortcuts[a]?.title ?? "None")) {
+                            recording.value = a
+                            capture.begin(.shortcut) { result in
+                                if case .shortcut(let code, let mods) = result, !mods.isEmpty {
+                                    hotkeys.set(a, HotKeys.Shortcut(keyCode: code, modifiers: mods))
+                                }
+                                recording.value = nil
+                            }
+                        }
+                        .help("Click, then press the new shortcut (it needs at least one of ⌘ ⌥ ⌃ ⇧)")
+                        Button { hotkeys.set(a, nil) } label: { Image(systemName: "xmark.circle.fill") }
+                            .buttonStyle(.borderless).foregroundStyle(.secondary).help("No shortcut")
+                            .disabled(hotkeys.shortcuts[a] == nil)
+                    }
+                }
+            } header: {
+                Text("Shortcuts")
+            }
+            Section {
+                Toggle("Your Mac stays above 90% CPU for 3 minutes", isOn: Binding(get: { alerts.cpuAlert }, set: { alerts.setCPU($0) }))
+                Toggle("Your Mac stays above 95 °C for 2 minutes", isOn: Binding(get: { alerts.heatAlert }, set: { alerts.setHeat($0) }))
+                HStack {
+                    Toggle("Free disk space is below", isOn: Binding(get: { alerts.diskAlert }, set: { alerts.setDisk($0) }))
+                    Spacer()
+                    Picker("", selection: Binding(get: { alerts.diskThresholdGB }, set: { alerts.setDiskThreshold($0) })) {
+                        ForEach(SystemAlerts.diskThresholds, id: \.self) { Text("\($0) GB").tag($0) }
+                    }
+                    .labelsHidden().fixedSize().disabled(!alerts.diskAlert)
+                }
+                if notifier.denied {
+                    HStack {
+                        Text("Notifications are off for Elements.").foregroundStyle(.secondary)
+                        Spacer()
+                        Button("Open Settings") { notifier.openSettings() }
+                    }
+                }
+            } header: {
+                Text("Notify me when")
+            } footer: {
+                Text("Low battery alerts for Bluetooth devices are on the Bluetooth page.").font(.caption).foregroundStyle(.secondary)
+            }
+            Section("Updates") {
+                Toggle("Check GitHub for new versions once a day", isOn: Binding(get: { updates.enabled }, set: { updates.setEnabled($0) }))
+                HStack {
+                    Text(updates.lastResult ?? "You have version \(updates.current).").foregroundStyle(.secondary)
+                    Spacer()
+                    if updates.available != nil { Button("Download") { updates.openDownload() } }
+                    Button(updates.checking ? "Checking…" : "Check now") { updates.check(userInitiated: true) }
+                        .disabled(updates.checking)
+                }
             }
             Section("Permissions") {
                 permissionRow("Accessibility", granted: ax.value,

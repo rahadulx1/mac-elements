@@ -10,7 +10,7 @@ final class LightingController: ObservableObject {
         didSet {
             guard state != oldValue else { return }
             store.current = state
-            writer.submit(state)
+            writer.submit(effective)
         }
     }
     @Published private(set) var presets: [Preset]
@@ -43,6 +43,10 @@ final class LightingController: ObservableObject {
     private var queued: LightingState?
 
     private init() {
+        let d = UserDefaults.standard
+        offWhenLocked = d.object(forKey: "lighting.offWhenLocked") as? Bool ?? false
+        redOnLowBattery = d.object(forKey: "lighting.redOnLowBattery") as? Bool ?? false
+        showCPULoad = d.object(forKey: "lighting.cpu") as? Bool ?? false
         state = store.current
         presets = store.presets
         buttonMap = store.buttonMap
@@ -66,7 +70,7 @@ final class LightingController: ObservableObject {
                     }
                 }
                 self.spyActive = false // a fresh connection starts in onboard mode
-                self.apply(self.state)
+                self.apply(self.effective)
                 self.syncButtons()
             }
         }
@@ -95,6 +99,21 @@ final class LightingController: ObservableObject {
             forName: NSApplication.willTerminateNotification, object: nil, queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated { self?.restoreOnboardMode() }
+        }
+        let dnc = DistributedNotificationCenter.default()
+        for (name, on) in [("com.apple.screenIsLocked", true), ("com.apple.screenIsUnlocked", false)] {
+            dnc.addObserver(forName: Notification.Name(name), object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.setLocked(on) }
+            }
+        }
+        let ws = NSWorkspace.shared.notificationCenter
+        ws.addObserver(forName: NSWorkspace.screensDidSleepNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.setLocked(true) }
+        }
+        ws.addObserver(forName: NSWorkspace.screensDidWakeNotification, object: nil, queue: .main) { [weak self] _ in
+            // Woken but still locked: stay off until the unlock notification.
+            let isLocked = (CGSessionCopyCurrentDictionary() as? [String: Any])?["CGSSessionScreenIsLocked"] as? Bool ?? false
+            MainActor.assumeIsolated { self?.setLocked(isLocked) }
         }
         syncButtons()
         checkGHub()
@@ -134,7 +153,68 @@ final class LightingController: ObservableObject {
         state = store.current
     }
 
-    func reapply() { apply(state) }
+    func reapply() { apply(effective) }
+
+    // MARK: - Reactions (shown on the mouse without changing the saved lighting)
+
+    /// Lights off while the screen is locked or asleep.
+    @Published var offWhenLocked: Bool { didSet { saveReactions() } }
+    /// Red breathing while a Bluetooth device or the Mac's battery is low.
+    @Published var redOnLowBattery: Bool { didSet { saveReactions(); BluetoothController.shared.updateBackgroundTimer() } }
+    /// Colour follows CPU load: green, yellow, red.
+    @Published var showCPULoad: Bool { didSet { saveReactions(); StatsController.shared.alertsChanged() } }
+    private var locked = false
+    private var lowBattery = false
+    /// CPU load in tenths (0...10); colour changes only when the step changes.
+    private var cpuStep: Int?
+
+    private func saveReactions() {
+        let d = UserDefaults.standard
+        d.set(offWhenLocked, forKey: "lighting.offWhenLocked")
+        d.set(redOnLowBattery, forKey: "lighting.redOnLowBattery")
+        d.set(showCPULoad, forKey: "lighting.cpu")
+        if !showCPULoad { cpuStep = nil }
+        writer.submit(effective)
+    }
+
+    /// The saved lighting with any active reaction applied on top.
+    var effective: LightingState {
+        if state.mode == .off { return state }
+        var s = state
+        func solid(_ rgb: RGB, mode: Mode = .solid) {
+            s.mode = mode
+            s.zoneColors = Array(repeating: rgb, count: EffectEncoder.ledCount)
+            s.linkZones = true
+        }
+        if offWhenLocked && locked { s.mode = .off; return s }
+        if redOnLowBattery && lowBattery { solid(RGB(r: 255, g: 0, b: 0), mode: .breathing); return s }
+        if showCPULoad, let step = cpuStep {
+            // 0 → green, 5 → yellow, 10 → red.
+            let t = Double(step) / 10
+            solid(RGB(unitRed: min(1, t * 2), green: min(1, (1 - t) * 2), blue: 0))
+        }
+        return s
+    }
+
+    func setLocked(_ on: Bool) {
+        guard on != locked else { return }
+        locked = on
+        if offWhenLocked { writer.submit(effective) }
+    }
+
+    func setLowBattery(_ on: Bool) {
+        guard on != lowBattery else { return }
+        lowBattery = on
+        if redOnLowBattery { writer.submit(effective) }
+    }
+
+    func cpuChanged(_ percent: Double) {
+        guard showCPULoad else { return }
+        let step = Int((min(max(percent, 0), 100) / 10).rounded())
+        guard step != cpuStep else { return }
+        cpuStep = step
+        writer.submit(effective)
+    }
 
     func savePreset(named name: String) {
         store.current = state

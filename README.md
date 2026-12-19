@@ -1,12 +1,15 @@
 # Elements
 
-One small macOS menu bar app that combines four things:
+One small macOS menu bar app that combines:
 
 - **Key remapping.** Makes any non-Apple keyboard behave like a Magic Keyboard (Win to Option, Alt to Command, F-keys to media keys, lock screen, Mission Control, Launchpad, screenshot). The rules are editable.
 - **Logitech G102 / G203 mouse.** RGB lighting without G HUB, plus button remaps. Middle, back and forward remaps work with any non-Apple mouse.
 - **Menu bar stats.** CPU, memory, temperature, power, internet speed and free storage, each shown with its own icon (internet speed uses its ↑ ↓ arrows instead).
 - **Bluetooth.** A collapsible Bluetooth list in the menu bar panel: click a device to connect or disconnect it, with its battery level. You pick which devices it shows.
-- **Junk cleaner.** Finds caches, logs and other files that apps rebuild on their own, and removes the ones you pick. It never asks for a password and never touches system files.
+- **Junk cleaner.** Finds caches, logs and other files that apps rebuild on their own, and removes the ones you pick. It never asks for a password and never touches system files. It can also run weekly or monthly on its own.
+- **Storage tools.** Large and old files, duplicate files, and an app uninstaller that removes an app with its settings and caches. Everything goes to the Trash.
+- **Utilities.** Keep awake, hide desktop icons, clipboard history, top apps by CPU or memory with Quit, CPU and download graphs, MacBook battery health.
+- **Alerts.** Low Bluetooth battery, a Mac that stays busy or hot, low disk space, and new Elements versions.
 
 <p align="center">
   <img src="docs/images/keyboard.png" alt="Keyboard page with the editable key remap table" width="640">
@@ -55,11 +58,16 @@ The **Menu Bar** page sets up the panel: switch each section (Bluetooth, System 
 
 - **Keyboard**: a table of rules (key to action). Click a key to change it by pressing the new one, pick an action (lock screen, Mission Control, Launchpad, media keys, a shortcut, another key, or nothing), and choose whether the rule applies to PC keyboards, Apple keyboards or both. **Reset to defaults** restores the layout below.
 - **Mouse**: remap the middle, back and forward buttons (any non-Apple mouse) and the DPI button (G102 / G203 only).
-- **Lighting**: Solid, Breathe, Cycle, Wave, Zones, Off, speed, brightness and presets, for the G102 / G203.
-- **Bluetooth**: every paired device with Connect/Disconnect, its battery, and a switch for showing it in the menu bar panel; low battery alerts.
-- **Cleaner**: scan for junk, tick what to remove, and clean. See below.
+- **Lighting**: Solid, Breathe, Cycle, Wave, Zones, Off, speed, brightness and presets, for the G102 / G203. **Reactions** show on the mouse without changing your saved lighting: off while the screen is locked, breathing red while a battery is low, or a colour for CPU load.
+- **Bluetooth**: every paired device with Connect/Disconnect, its battery, and a switch for showing it in the menu bar panel. The ⋯ menu per device turns on **Auto-connect** (at startup and after sleep) and **Battery in the menu bar**. Connecting headphones also makes them the sound output (can be turned off). Low battery alerts.
+- **Cleaner**: scan for junk, tick what to remove, and clean. **Auto-clean** runs the default clean weekly or monthly in the background and notifies you how much it freed. See below.
+- **Storage**: **Large & old files** (over 500 MB, or over 10 MB and unused for a year), **Duplicates** (identical files over 1 MB; the oldest copy is kept and one copy of each is always kept), and **Uninstall apps** (drop an app or pick one; it and its settings, caches, containers and launch agents go to the Trash). Searches cover Downloads, Desktop, Documents, Movies, Music and Pictures, skipping app bundles, Photos libraries and other packages. Apple apps and apps installed for all users can't be removed here.
 - **Menu Bar**: which stats the menu bar shows and in what order, how often they update, and the panel's sections, order and look.
-- **General**: launch at login and permission status.
+- **General**: launch at login, global shortcuts (⌃⌥⌘E opens the panel, ⌃⌥⌘K turns keyboard remapping on or off; both can be changed or removed), alerts (CPU above 90% for 3 minutes, off by default; above 95 °C for 2 minutes; free disk space below 5–50 GB), a daily update check against this repository's releases, and permission status.
+
+The panel's **System** section also shows CPU and download graphs, the MacBook battery (charge, time left, health and cycles) and the top apps by CPU or memory, with **Quit** on hover. **Utilities** in the panel has Keep awake (30 minutes to indefinitely), Hide desktop icons (Finder's own setting) and an optional Clipboard history of the last 20 copied texts. The clipboard history is kept in memory only, and items that password managers mark as concealed are skipped.
+
+Everything new costs nothing while idle: top apps and graphs are only read while the panel shows them, the alerts reuse the stats readings (or read only what they need every 30 seconds), battery reads happen every 5 minutes, and shortcuts and auto-connect wait for events.
 
 <p align="center">
   <img src="docs/images/lighting.png" alt="Lighting page for the G102 mouse" width="640">

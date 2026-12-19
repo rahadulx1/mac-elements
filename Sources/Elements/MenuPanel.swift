@@ -9,6 +9,7 @@ struct MenuPanel: View {
     var body: some View {
         let sections = layout.visibleSections
         VStack(alignment: .leading, spacing: layout.density.spacing) {
+            UpdateBanner()
             ForEach(Array(sections.enumerated()), id: \.element) { i, s in
                 if i > 0 { Divider() }
                 view(for: s)
@@ -35,6 +36,7 @@ struct MenuPanel: View {
         case .system: SystemSection()
         case .cleaner: QuickCleanRow(c: CleanerController.shared)
         case .bluetooth: BluetoothPanelSection(bt: BluetoothController.shared)
+        case .utilities: UtilitiesSection()
         case .startup: StartupSection()
         }
     }
@@ -100,6 +102,8 @@ private struct SystemSection: View {
                     }
                 }
                 Text("Checked items show in the menu bar with their icon.").font(.caption2).foregroundStyle(.secondary)
+                Divider()
+                SystemExtras(stats: stats)
             }
         }
         .onAppear { stats.setPanelVisible(true) }
