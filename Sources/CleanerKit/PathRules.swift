@@ -61,11 +61,6 @@ public struct PathRules: Sendable {
         // 5. Mail & Messages
         Row(.home, "Library/Containers/com.apple.mail/Data/Library/Mail Downloads"),
         Row(.home, "Library/Messages/Caches"),
-        // 6. System (admin)
-        Row(.root, "Library/Caches"),
-        Row(.root, "Library/Logs"),
-        Row(.root, "private/var/log"),
-        Row(.root, "Library/Updates"),
         // 9. Trash
         Row(.home, ".Trash"),
         Row(.volumes, "*/.Trashes/<uid>"),
@@ -96,13 +91,6 @@ public struct PathRules: Sendable {
         ("Library/HTTPStorages", false), ("Library/WebKit", false), ("Library/LaunchAgents", true),
     ]
 
-    /// Admin-side prefixes, mirrored by `Resources/clean-admin.sh` (Task 8). Exactly one component
-    /// may follow a prefix (parents stay root-owned); "Install macOS " must be followed by `<name>.app`.
-    public static let adminPrefixes: [String] = [
-        "/Library/Caches/", "/Library/Logs/", "/private/var/log/", "/private/var/log/asl/",
-        "/Library/Updates/", "/Applications/Install macOS ",
-    ]
-
     // MARK: - Resolved state
 
     /// Resolved simple roots (no wildcards); targets must be strictly below one.
@@ -117,7 +105,7 @@ public struct PathRules: Sendable {
     private var deniedComps: [[String]]            // same as deniedPrefixes, as components
     private var leftoverDenied: [[String]]         // denylist minus ~/Library/Preferences
     private var home: [String]
-    private(set) var root: [String]           // resolved env.root (AdminManifest maps paths to real-root terms)
+    private var root: [String]                // resolved env.root
     private var ownBundleID: String
 
     /// `appBundle` is the running app, protected when it's an `.app` (injectable for tests).
@@ -247,7 +235,7 @@ public struct PathRules: Sendable {
         // P1: ~/Downloads/<name>.dmg|.pkg, direct child
         if p.count == home.count + 2, isPrefix(home + ["Downloads"], of: p),
            leaf.hasSuffix(".dmg") || leaf.hasSuffix(".pkg") { return true }
-        // P2: /Applications/Install macOS *.app, direct child
+        // P2: /Applications/Install macOS *.app, direct child (the catalog offers only user-owned ones)
         if p.count == root.count + 2, isPrefix(root + ["Applications"], of: p),
            p.last!.hasPrefix("Install macOS "), p.last!.hasSuffix(".app") { return true }
         // P3: ~/Library/iTunes/<*Software Updates>/…/<name>.ipsw

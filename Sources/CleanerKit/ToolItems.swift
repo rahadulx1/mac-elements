@@ -1,15 +1,13 @@
 import Foundation
 
 /// Junk that is cleaned through the tools' own commands (brew, docker, simctl, pnpm, go,
-/// tmutil, softwareupdate). Tools are located via `env.toolSearchPaths` and run through
+/// conda), run as the user. Tools are located via `env.toolSearchPaths` and run through
 /// `ctx.runner`; a missing tool or failing command yields no item. Never throws.
 public enum ToolItems {
     public static func items(_ c: CategoryID, _ ctx: ScanContext) -> [CleanItem] {
         switch c {
         case .developer:
             return brew(ctx) + docker(ctx) + simulators(ctx) + runtimes(ctx) + pnpm(ctx) + go(ctx) + conda(ctx)
-        case .snapshots: return snapshots(ctx)
-        case .installers: return updates(ctx)
         default: return []
         }
     }
@@ -160,48 +158,6 @@ public enum ToolItems {
         return [CleanItem(category: .developer, title: "Go module cache",
                           action: .command(tool: "go", args: ["clean", "-modcache"]),
                           size: allocatedSize(of: mod), owner: .process("go"))]
-    }
-
-    // MARK: - Snapshots, updates
-
-    private static func snapshots(_ ctx: ScanContext) -> [CleanItem] {
-        guard let tool = locateTool("tmutil", in: ctx.env) else { return [] }
-        let r = ctx.runner.run(tool, ["listlocalsnapshots", "/"])
-        guard r.status == 0 else { return [] }
-        let prefix = "com.apple.TimeMachine.", suffix = ".local"
-        var out: [CleanItem] = []
-        for raw in r.stdout.split(whereSeparator: \.isNewline) {
-            let line = raw.trimmingCharacters(in: .whitespaces)
-            guard line.hasPrefix(prefix), line.hasSuffix(suffix),
-                  line.count > prefix.count + suffix.count else { continue }
-            let date = String(line.dropFirst(prefix.count).dropLast(suffix.count))
-            guard date.allSatisfy({ $0.isASCII && ($0.isNumber || $0 == "-") }) else { continue }
-            out.append(CleanItem(category: .snapshots, title: "Snapshot \(date)",
-                                 action: .deleteSnapshot(date: date), needsAdmin: true))
-        }
-        return out
-    }
-
-    private static func updates(_ ctx: ScanContext) -> [CleanItem] {
-        let dir = ctx.env.root.appending(path: "Library/Updates")
-        let rules = PathRules(env: ctx.env)
-        let children = entries(dir).map { dir.appending(path: $0) }.filter { rules.check($0) }
-        guard !children.isEmpty else { return [] }
-        var item = CleanItem(category: .installers, title: "macOS updates", paths: children,
-                             action: .deleteContents,
-                             size: children.reduce(0) { $0 &+ allocatedSize(of: $1) }, needsAdmin: true)
-        // Offered only when softwareupdate positively reports nothing pending; a missing tool,
-        // a failing check, or a listed update keeps the downloads.
-        var pending = true
-        if let tool = locateTool("softwareupdate", in: ctx.env) {
-            let r = ctx.runner.run(tool, ["--list"])
-            pending = r.status != 0 || r.stdout.contains("* Label:")
-        }
-        if pending {
-            item.disabledReason = "update pending"
-            item.defaultSelected = false
-        }
-        return [item]
     }
 
     // MARK: - Helpers

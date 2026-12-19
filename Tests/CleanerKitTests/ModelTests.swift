@@ -3,7 +3,8 @@ import CleanerKit
 
 func modelTests() {
     test("categories") {
-        expectEqual(CategoryID.allCases.count, 10)
+        expectEqual(CategoryID.allCases.count, 8)
+        expectEqual(CategoryID.installers.title, "Old installers")
         let titles = CategoryID.allCases.map(\.title)
         expect(titles.allSatisfy { !$0.isEmpty })
         expectEqual(Set(titles).count, titles.count)
@@ -25,8 +26,6 @@ func modelTests() {
         expectEqual(a.id, "logs:/a/b")
         let b = CleanItem(category: .developer, title: "x", action: .command(tool: "brew", args: ["cleanup", "-s"]))
         expectEqual(b.id, "developer:brew cleanup -s")
-        let c = CleanItem(category: .snapshots, title: "x", action: .deleteSnapshot(date: "2026-01-01-000000"))
-        expectEqual(c.id, "snapshots:2026-01-01-000000")
     }
     test("fakeHomeAndRunner") {
         let h = FakeHome(); defer { h.cleanup() }

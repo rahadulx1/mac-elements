@@ -23,7 +23,7 @@ public struct ScanContext: Sendable {
 
 /// Path-based item discovery per category (spec "Categories and exact rules").
 /// One item per top-level child of each root; every emitted path passes `PathRules.check`.
-/// Tool-based items (brew, docker, simctl, pnpm, go, tmutil, softwareupdate) are not found here.
+/// Tool-based items (brew, docker, simctl, pnpm, go) are not found here.
 public enum Catalog {
     public static let fullDiskAccessReason = "Needs Full Disk Access"
 
@@ -40,11 +40,9 @@ public enum Catalog {
         case .developer: developer(&b)
         case .browsers: browsers(&b)
         case .mail: mail(&b)
-        case .systemCaches: systemCaches(&b)
         case .installers: installers(&b)
         case .trash: trash(&b)
         case .leftovers: leftovers(&b)
-        case .snapshots: break   // tool-based, elsewhere
         }
         return b.items
     }
@@ -326,49 +324,18 @@ public enum Catalog {
         b.addChildren(of: b.home / "Library/Messages/Caches")
     }
 
-    private static func systemCaches(_ b: inout Builder) {
-        let r = b.ctx.env.root
-        let caches = r / "Library/Caches"
-        b.addChildren(of: caches, needsAdmin: true) { isThirdPartySystemCache($0, in: caches, root: r) }
-        b.addChildren(of: r / "Library/Logs", needsAdmin: true)
-        b.addChildren(of: r / "private/var/log", needsAdmin: true, where: isRotatedLog)
-        let cutoff = b.ctx.now.addingTimeInterval(-7 * 86400)
-        let asl = r / "private/var/log/asl"
-        for name in entries(asl) where name.lowercased().hasSuffix(".asl") {
-            if let m = modificationDate(asl / name), m < cutoff { b.add(asl / name, needsAdmin: true) }
-        }
-    }
-
-    /// A `/Library/Caches` child that isn't Apple's: no `com.apple*` name, no Apple name
-    /// (`isAppleName`), and not owned by a system role account (uid 1...499, e.g. `_iconservices`).
-    static func isThirdPartySystemCache(_ name: String, in dir: URL, root: URL,
-                                        ownerUID: (URL) -> uid_t? = lstatOwner) -> Bool {
-        if name.lowercased().hasPrefix("com.apple") || isAppleName(name, root: root) { return false }
-        guard let uid = ownerUID(dir / name) else { return false }
-        return !(1...499).contains(uid)
-    }
-
     /// `lstat` owner uid; nil when it can't be read.
     static func lstatOwner(_ url: URL) -> uid_t? {
         var st = stat()
         return lstat(url.path, &st) == 0 ? st.st_uid : nil
     }
 
-    /// `*.gz`, `*.bz2`, or a rotated `*.N` name. Live logs are left alone.
-    static func isRotatedLog(_ name: String) -> Bool {
-        let n = name.lowercased()
-        if n.hasSuffix(".gz") || n.hasSuffix(".bz2") { return true }
-        guard let dot = n.lastIndex(of: "."), dot != n.startIndex else { return false }
-        let ext = n[n.index(after: dot)...]
-        return !ext.isEmpty && ext.allSatisfy(\.isASCII) && ext.allSatisfy(\.isNumber)
-    }
-
     private static func installers(_ b: inout Builder) {
         let apps = b.ctx.env.root / "Applications"
+        // Only installers the user owns (e.g. copied in by hand); root-owned ones would need a password.
         for name in entries(apps) where name.hasPrefix("Install macOS ") && name.hasSuffix(".app") {
-            var st = stat()
-            let rootOwned = lstat((apps / name).path, &st) == 0 && st.st_uid == 0
-            b.add(apps / name, needsAdmin: rootOwned, defaultSelected: false)
+            guard lstatOwner(apps / name) == b.ctx.env.uid else { continue }
+            b.add(apps / name, defaultSelected: false)
         }
         let cutoff = b.ctx.now.addingTimeInterval(-30 * 86400)
         let downloads = b.home / "Downloads"
@@ -479,10 +446,10 @@ private struct Builder {
 
     var home: URL { ctx.env.home }
 
-    mutating func add(_ url: URL, title: String? = nil, needsAdmin: Bool = false, defaultSelected: Bool = true) {
+    mutating func add(_ url: URL, title: String? = nil, defaultSelected: Bool = true) {
         guard rules.check(url) else { return }
         let item = CleanItem(category: category, title: title ?? url.lastPathComponent, paths: [url],
-                             action: .deleteContents, needsAdmin: needsAdmin, defaultSelected: defaultSelected)
+                             action: .deleteContents, defaultSelected: defaultSelected)
         guard seen.insert(item.id).inserted else { return }
         items.append(item)
     }
@@ -498,10 +465,10 @@ private struct Builder {
     }
 
     /// One item per child of `root`. A missing, unreadable or symlinked root yields nothing.
-    mutating func addChildren(of root: URL, needsAdmin: Bool = false, defaultSelected: Bool = true,
+    mutating func addChildren(of root: URL, defaultSelected: Bool = true,
                               where keep: (String) -> Bool = { _ in true }) {
         for name in entries(root) where keep(name) {
-            add(root / name, needsAdmin: needsAdmin, defaultSelected: defaultSelected)
+            add(root / name, defaultSelected: defaultSelected)
         }
     }
 

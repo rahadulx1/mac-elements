@@ -5,7 +5,7 @@ One small macOS menu bar app that combines four things:
 - **Key remapping.** Makes any non-Apple keyboard behave like a Magic Keyboard (Win to Option, Alt to Command, F-keys to media keys, lock screen, Mission Control, Launchpad, screenshot). The rules are editable.
 - **Logitech G102 / G203 mouse.** RGB lighting without G HUB, plus button remaps. Middle, back and forward remaps work with any non-Apple mouse.
 - **Menu bar stats.** CPU, memory, temperature, power, internet speed and free storage, each shown with its own icon (internet speed uses its ↑ ↓ arrows instead).
-- **Junk cleaner.** Finds caches, logs and other files that apps rebuild on their own, and removes the ones you pick. It never touches system files.
+- **Junk cleaner.** Finds caches, logs and other files that apps rebuild on their own, and removes the ones you pick. It never asks for a password and never touches system files.
 
 <p align="center">
   <img src="docs/images/keyboard.png" alt="Keyboard page with the editable key remap table" width="640">
@@ -63,12 +63,11 @@ Key remaps apply to every non-Apple keyboard (any brand, USB or Bluetooth). Appl
 
 Click **Scan**. It walks every category in the background and shows the size of each (real disk space, so the numbers match what you get back). Expand a category to see its items, largest first, and untick anything you want to keep. **Clean** asks you to confirm, deletes what is ticked, then reports how much was freed and anything it skipped and why.
 
-Categories: user caches (app caches, the temp folder, command-line tool caches in `~/.cache`, Adobe media cache), logs and crash reports, developer junk (Xcode build data, SwiftUI previews, documentation cache, simulators, package caches for npm, pnpm, Yarn, Bun, pip, Conda, Cargo, Go, Gradle, CocoaPods and more, the Android build cache, Homebrew, Docker dangling images and build cache), browser caches, Mail and Messages caches, system caches and logs, macOS installers and updates, Time Machine local snapshots, the Trash, and leftovers from removed apps.
+Categories: user caches (app caches, the temp folder, command-line tool caches in `~/.cache`, Adobe media cache), logs and crash reports, developer junk (Xcode build data, SwiftUI previews, documentation cache, simulators, package caches for npm, pnpm, Yarn, Bun, pip, Conda, Cargo, Go, Gradle, CocoaPods and more, the Android build cache, Homebrew, Docker dangling images and build cache), browser caches, Mail and Messages caches, old installers (disk images and packages in Downloads, iPhone and iPad firmware, and `Install macOS` apps you own), the Trash, and leftovers from removed apps.
 
-- **Password once, then never again.** Items in shared system locations need admin rights. The first clean that includes any asks for your password once, and in the same step sets up passwordless cleaning: a root-owned copy of the cleanup script in `/Library/PrivilegedHelperTools` plus a rule in `/etc/sudoers.d/com.local.elements` that lets your account run only that script without a password. Later cleans don't ask. Time Machine local snapshots always ask, so nothing can delete your local backups silently. **General, Passwordless cleaning, Remove** undoes the setup. Note that any program running as you can also run that script without a password; it can still only delete the junk locations below. If you cancel, everything else is still cleaned and the admin items are reported as skipped. The admin step only deletes items directly inside `/Library/Caches`, `/Library/Logs`, `/private/var/log` (rotated logs only), `/private/var/log/asl`, `/Library/Updates` and `Install macOS *.app` in `/Applications`, plus Time Machine local snapshots through `tmutil`. Anything else is rejected.
+- **No password, ever.** The Cleaner only cleans files that belong to your own account: your caches, logs, developer files, Trash and so on. Homebrew, Docker, simulators, pnpm, Go and Conda are cleaned through their own commands, run as you. Anything that would need admin rights is left alone.
 - **Caches and logs are deleted permanently.** Leftovers from removed apps are only moved to the Trash, and the whole category is unchecked by default because matching them is a guess. Xcode archives, the Maven repository, older Gradle versions, NuGet packages, the Hugging Face model cache, simulator runtimes and installers are also unchecked by default. Things other cleaners offer that Elements deliberately leaves alone: app language files (removing them breaks app signatures), iPhone and iPad backups, and Android emulators.
 - **Open apps are cleaned when they quit.** Deleting an open app's cache frees nothing until it quits and can corrupt the cache, so Clean deletes everything else right away (including that app's logs and finished crash reports) and puts the rest on a waiting list ("Waiting for Google Chrome to quit · 78 MB"). As soon as the app quits, Elements cleans it automatically. The list lasts while Elements is running.
-- **Storage and memory in one click.** Every Clean also runs macOS's `purge`, which frees memory used to cache files, and reports how much was freed. It doesn't touch memory that apps are using, macOS refills the cache as you work, and right afterwards opening files can be briefly slower. It runs in the admin step, so it needs no password after the one-time setup.
 - **Full Disk Access is optional.** Without it the Cleaner doesn't open other apps' containers, so Mail, Safari, app container caches and the Trash listing show as unavailable. The page has an **Open Settings** button.
 - **Preview.** Click **Preview** to list everything Clean would remove, with the total size, without deleting anything. While a clean runs, the page shows its progress and how much has been freed so far.
 
@@ -82,10 +81,9 @@ What the cleaner never touches:
 - Elements itself and its own settings.
 - Symlinks are never followed out of an allowed folder. A link is removed as a link and its target is left alone.
 - Other disks mounted inside a cleaned folder. Removal stays on one filesystem.
-- Apple's own folders in `/Library/Caches` and folders owned by system accounts. Folders owned by root or another system account in the admin locations are emptied, never removed.
+- Files that belong to other users or to the system. Nothing the Cleaner does needs your password.
 - Live files in the temp folder: hidden and `com.apple` entries, sockets, folders of running processes, and anything with a file changed in the last three days.
 - Leftovers changed in the last 30 days, and folders of command-line tools you still have (for example `com.vercel.cli` while `vercel` is installed).
-- Downloaded macOS updates, unless `softwareupdate` reports that none are pending.
 
 ### Default key map
 

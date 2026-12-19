@@ -10,7 +10,7 @@ func catalogTests() {
         h.file("Library/Caches/org.bar/b", bytes: 10)
         let items = Catalog.items(.userCaches, ctx(h))
         expectEqual(pathSet(items), [p(h.home/"Library/Caches/com.foo"), p(h.home/"Library/Caches/org.bar")])
-        expect(items.allSatisfy { $0.paths.count == 1 && $0.action == .deleteContents && !$0.needsAdmin })
+        expect(items.allSatisfy { $0.paths.count == 1 && $0.action == .deleteContents })
         expect(items.allSatisfy { $0.size == nil })
         expectEqual(Set(items.map(\.title)), ["com.foo", "org.bar"])
     }
@@ -296,34 +296,6 @@ func catalogTests() {
         expect(!Scanner.fullDiskAccessGranted(home: h.home))
     }
 
-    // MARK: System (admin)
-
-    test("systemCachesThirdPartyOnly") {
-        let h = FakeHome(); defer { h.cleanup() }
-        h.file("Library/Caches/com.apple.x/a", bytes: 10, in: h.root)
-        h.file("Library/Caches/com.vendor.y/a", bytes: 10, in: h.root)
-        h.file("Library/Logs/DiagnosticReports/a.ips", bytes: 10, in: h.root)
-        let items = Catalog.items(.systemCaches, ctx(h))
-        expectEqual(pathSet(items), [p(h.root/"Library/Caches/com.vendor.y"), p(h.root/"Library/Logs/DiagnosticReports")])
-        expect(!items.isEmpty && items.allSatisfy { $0.needsAdmin })
-    }
-    test("varLogOnlyRotated") {
-        let h = FakeHome(); defer { h.cleanup() }
-        let log = h.root/"private/var/log"
-        for n in ["system.log", "system.log.0.gz", "wifi.log.1", "install.log.bz2", "fsck_apfs.log", "x.12"] {
-            h.file(n, bytes: 10, in: log)
-        }
-        let oldAsl = h.file("asl/2026.01.01.asl", bytes: 10, in: log)
-        h.file("asl/new.asl", bytes: 10, in: log)
-        h.file("asl/old.txt", bytes: 10, in: log)
-        setMTime(oldAsl, Date().addingTimeInterval(-8 * 86400))
-        setMTime(log/"asl/old.txt", Date().addingTimeInterval(-8 * 86400))
-        let items = Catalog.items(.systemCaches, ctx(h))
-        expectEqual(pathSet(items), [p(log/"system.log.0.gz"), p(log/"wifi.log.1"), p(log/"install.log.bz2"),
-                                     p(log/"x.12"), p(log/"asl/2026.01.01.asl")])
-        expect(items.allSatisfy { $0.needsAdmin })
-    }
-
     // MARK: Installers
 
     test("installMacOSAppUnchecked") {
@@ -333,7 +305,24 @@ func catalogTests() {
         let items = Catalog.items(.installers, ctx(h))
         expectEqual(pathSet(items), [p(h.root/"Applications/Install macOS Sonoma.app")])
         expectEqual(items.first?.defaultSelected, false)
-        expectEqual(items.first?.needsAdmin, false)   // owned by the test user, not root
+    }
+    test("installMacOSAppOwnedBySomeoneElseSkipped") {
+        // Root-owned installers would need a password: only the user's own are offered.
+        let h = FakeHome(); defer { h.cleanup() }
+        h.file("Applications/Install macOS Sonoma.app/Contents/Info.plist", bytes: 10, in: h.root)
+        var c = ctx(h); c.env.uid = getuid() &+ 1
+        expect(Catalog.items(.installers, c).isEmpty)
+    }
+    test("noSystemLocationsOffered") {
+        let h = FakeHome(); defer { h.cleanup() }
+        populateRich(h)
+        h.file("Library/Updates/012-34567/pkg", bytes: 10, in: h.root)
+        let rootPath = p(h.root) + "/"
+        for c in CategoryID.allCases {
+            for path in pathSet(Catalog.items(c, ctx(h))) where path.hasPrefix(rootPath) {
+                expect(path.hasPrefix(rootPath + "Applications/Install macOS "), path)   // user-owned only
+            }
+        }
     }
     test("ipswFound") {
         let h = FakeHome(); defer { h.cleanup() }
@@ -355,7 +344,7 @@ func catalogTests() {
         expect(items.allSatisfy { !$0.defaultSelected })
     }
 
-    // MARK: Trash, leftovers, snapshots
+    // MARK: Trash, leftovers
 
     test("trashContentsAndVolumes") {
         let h = FakeHome(); defer { h.cleanup() }
@@ -368,11 +357,6 @@ func catalogTests() {
         let got = pathSet(Catalog.items(.trash, ctx(h)))
         expectEqual(got, [p(h.home/".Trash/a"), p(h.volumes/"Ext/.Trashes/\(uid)/b")])
     }
-    test("snapshotsEmptyHere") {
-        let h = FakeHome(); defer { h.cleanup() }
-        expect(Catalog.items(.snapshots, ctx(h)).isEmpty)
-    }
-
     // MARK: Safety
 
     test("unreadableRootIsSkipped") {
@@ -457,15 +441,6 @@ func catalogTests() {
         h.dir("System/Library/Frameworks/MyFwk.framework", in: h.root)
         let got = pathSet(Catalog.items(.userCaches, ctx(h)))
         expectEqual(got.filter { $0.contains("/Application Support/") }, [p(s/"Slack/Cache")])
-    }
-    test("systemCachesSkipAppleNames") {
-        let h = FakeHome(); defer { h.cleanup() }
-        for n in ["ColorSync", "Desktop Pictures", "colorsync2", "com.applex", "com.vendor.y"] {
-            h.file("Library/Caches/\(n)/a", bytes: 10, in: h.root)
-        }
-        h.dir("System/Library/PrivateFrameworks/colorsync2.framework", in: h.root)
-        let items = Catalog.items(.systemCaches, ctx(h))
-        expectEqual(pathSet(items), [p(h.root/"Library/Caches/com.vendor.y")])
     }
     test("runningSetMatches") {
         let r = RunningSet(bundleIDs: ["com.Foo.App"], processNames: ["brew"])

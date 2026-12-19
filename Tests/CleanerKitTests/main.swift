@@ -7,7 +7,6 @@ ownershipTests()
 leftoverTests()
 toolItemsTests()
 deleterTests()
-adminHelperTests()
 extraCategoryTests()
 internalTests()
 

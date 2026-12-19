@@ -77,16 +77,14 @@ struct CleanerPage: View {
     private func progressBox(_ p: CleanProgress) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text(p.waitingForPassword ? "Cleaning system items…" : "Cleaning…")
+                Text("Cleaning…")
                     .font(.subheadline.weight(.semibold))
                 Spacer()
                 Text("\(min(p.done, p.total)) of \(p.total)").monospacedDigit().foregroundStyle(.secondary)
             }
             ProgressView(value: Double(min(p.done, p.total)), total: Double(max(p.total, 1)))
             HStack {
-                if p.waitingForPassword {
-                    Text("Enter your password in the macOS prompt to continue.")
-                } else if !p.current.isEmpty {
+                if !p.current.isEmpty {
                     Text(p.current).lineLimit(1).truncationMode(.middle)
                 }
                 Spacer()
@@ -116,15 +114,11 @@ struct CleanerPage: View {
                 }
                 .frame(maxHeight: 140)
             } else {
-                Text("Freed \(Self.format(r.freedBytes))" + (c.lastMemoryFreed.map { " · Memory freed \(Self.format($0))" } ?? ""))
+                Text("Freed \(Self.format(r.freedBytes))")
                     .font(.subheadline.weight(.semibold))
             }
             ForEach(c.waitingGroups, id: \.name) { g in
                 Label("Waiting for \(g.name) to quit · \(Self.format(g.bytes))", systemImage: "hourglass")
-                    .font(.caption).foregroundStyle(.orange)
-            }
-            if r.adminCancelled {
-                Text("Admin items skipped — password prompt was cancelled")
                     .font(.caption).foregroundStyle(.orange)
             }
             if !r.skipped.isEmpty {
@@ -174,11 +168,7 @@ struct CleanerPage: View {
 
     // MARK: - Helpers
 
-    private var confirmMessage: String {
-        var s = "Caches and logs are deleted permanently."
-        if c.selectionNeedsAdmin { s += " macOS will ask for your password." }
-        return s
-    }
+    private var confirmMessage: String { "Caches and logs are deleted permanently." }
 
     /// While scanning every pending category shows (with a spinner); afterwards empty ones are hidden,
     /// except the Trash, which explains itself when Full Disk Access is missing.
@@ -210,7 +200,7 @@ struct CleanerPage: View {
         guard item.paths.isEmpty else { return false }
         switch item.action {
         case .deleteContents, .trash: return true
-        case .command, .deleteSnapshot: return false
+        case .command: return false
         }
     }
 }
@@ -225,7 +215,6 @@ private struct CategoryRow: View {
     private var realItems: [CleanItem] { items.filter { !CleanerPage.isPlaceholder($0) } }
     private var placeholders: [CleanItem] { items.filter(CleanerPage.isPlaceholder) }
     private var enabledItems: [CleanItem] { realItems.filter { $0.disabledReason == nil } }
-    private var needsAdmin: Bool { realItems.contains(where: CleanerController.isAdmin) }
 
     var body: some View {
         if items.isEmpty {
@@ -248,7 +237,6 @@ private struct CategoryRow: View {
                 .labelsHidden()
                 .disabled(enabledItems.isEmpty || controller.isCleaning)
             Text(category.title)
-            if needsAdmin { Text("(admin)").font(.caption).foregroundStyle(.secondary) }
             if category == .leftovers && !realItems.isEmpty {
                 Text("(review)").font(.caption).foregroundStyle(.secondary)
             }

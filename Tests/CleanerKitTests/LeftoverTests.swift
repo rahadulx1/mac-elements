@@ -53,7 +53,6 @@ func leftoverTests() {
         expectEqual(items.first?.paths, [])
         expectEqual(items.first?.disabledReason, "Can't list installed apps reliably")
         expectEqual(items.first?.defaultSelected, false)
-        expect(Catalog.items(.snapshots, lctx(h, installed: nil)).isEmpty)
     }
     test("leftoverActionIsTrash") {
         let h = FakeHome(); defer { h.cleanup() }

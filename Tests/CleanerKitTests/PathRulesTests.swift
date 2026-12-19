@@ -87,8 +87,9 @@ func pathRulesTests() {
                     "Library/Messages/Caches/x", ".Trash/x"] {
             expect(ck(rules, home/rel), rel)
         }
+        // Shared system locations need a password: never allowed.
         for rel in ["Library/Caches/x", "Library/Logs/x", "private/var/log/x.gz", "Library/Updates/x"] {
-            expect(ck(rules, root/rel), rel)
+            expect(!ck(rules, root/rel), rel)
         }
         expect(ck(rules, h.tmp/"old-item"))
         expect(!ck(rules, h.tmp))
@@ -328,11 +329,6 @@ func pathRulesTests() {
         expect(!r.checkLeftover(h2.home/"Library/LaunchAgents/com.foo.agent.plist"), "ELOOP")
         // the links themselves (as leaves) are still judged as links
         expect(r.check(h2.home/"Library/Caches/dangle"))
-    }
-    test("adminPrefixes") {
-        expectEqual(PathRules.adminPrefixes, ["/Library/Caches/", "/Library/Logs/", "/private/var/log/",
-                                             "/private/var/log/asl/", "/Library/Updates/",
-                                             "/Applications/Install macOS "])
     }
 }
 

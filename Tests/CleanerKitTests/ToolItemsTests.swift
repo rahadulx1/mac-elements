@@ -42,7 +42,7 @@ func toolItemsTests() {
         expectEqual(items[0].size, allocatedSize(of: old))
         expect((items[0].size ?? 0) > 0)
         expectEqual(items[0].owner, .process("brew"))
-        expect(items[0].paths.isEmpty && !items[0].needsAdmin && items[0].defaultSelected)
+        expect(items[0].paths.isEmpty && items[0].defaultSelected)
     }
     test("brewWithOnlyCacheLeftoversHasNoCommandRow") {
         let h = FakeHome(); defer { h.cleanup() }
@@ -146,58 +146,6 @@ func toolItemsTests() {
         expectEqual(Set(items.map(\.title)), ["pnpm store", "Go module cache"])
         expect(items.contains { $0.action == .command(tool: "pnpm", args: ["store", "prune"]) && $0.owner == .process("pnpm") })
         expect(items.contains { $0.action == .command(tool: "go", args: ["clean", "-modcache"]) && $0.owner == .process("go") })
-    }
-    test("snapshotsParsed") {
-        let h = FakeHome(); defer { h.cleanup() }
-        let (ctx, t) = setup(h, tools: ["tmutil"])
-        h.runner.set(t.key("tmutil", "listlocalsnapshots", "/"), stdout: """
-        Snapshots for volume group containing disk /:
-        com.apple.TimeMachine.2026-12-01-101010.local
-        com.apple.TimeMachine.2026-12-02-111111.local
-        com.apple.TimeMachine.bad;rm.local
-        """)
-        let items = ToolItems.items(.snapshots, ctx)
-        expectEqual(items.count, 2)
-        expect(items.allSatisfy { $0.needsAdmin && $0.size == nil && $0.paths.isEmpty && $0.category == .snapshots })
-        expectEqual(Set(items.map(\.action)), [.deleteSnapshot(date: "2026-12-01-101010"),
-                                               .deleteSnapshot(date: "2026-12-02-111111")])
-        expectEqual(Set(items.map(\.title)), ["Snapshot 2026-12-01-101010", "Snapshot 2026-12-02-111111"])
-    }
-    test("updatesDisabledWhenPending") {
-        let h = FakeHome(); defer { h.cleanup() }
-        let (ctx, t) = setup(h, tools: ["softwareupdate"])
-        h.file("Library/Updates/012-34567/pkg", bytes: 9000, in: h.root)
-        h.runner.set(t.key("softwareupdate", "--list"), stdout: "Software Update Tool\n* Label: macOS 99\n")
-        var items = ToolItems.items(.installers, ctx)
-        expectEqual(items.count, 1)
-        expectEqual(items[0].title, "macOS updates")
-        expect(items[0].needsAdmin && items[0].action == .deleteContents)
-        expectEqual(items[0].disabledReason, "update pending")
-        expect(!items[0].defaultSelected)
-        expect((items[0].size ?? 0) > 0)
-        h.runner.set(t.key("softwareupdate", "--list"), stdout: "No new software available.\n")
-        items = ToolItems.items(.installers, ctx)
-        expectEqual(items[0].disabledReason, nil)
-        expect(items[0].defaultSelected)
-        // A failing check can't prove nothing is pending: disabled.
-        h.runner.set(t.key("softwareupdate", "--list"), status: 1, stdout: "No new software available.\n")
-        items = ToolItems.items(.installers, ctx)
-        expectEqual(items[0].disabledReason, "update pending")
-        expect(!items[0].defaultSelected)
-    }
-    test("updatesDisabledWhenSoftwareupdateMissing") {
-        let h = FakeHome(); defer { h.cleanup() }
-        let (ctx, _) = setup(h, tools: [])
-        h.file("Library/Updates/012-34567/pkg", bytes: 9000, in: h.root)
-        let items = ToolItems.items(.installers, ctx)
-        expectEqual(items.count, 1)
-        expectEqual(items.first?.disabledReason, "update pending")
-        expect(items.first?.defaultSelected == false)
-    }
-    test("liveEnvironmentFindsSoftwareupdate") {
-        let env = CleanerEnvironment.live()
-        expect(env.toolSearchPaths.contains("/usr/sbin"))
-        expectEqual(locateTool("softwareupdate", in: env), "/usr/sbin/softwareupdate")
     }
     test("missingToolsYieldNothing") {
         let h = FakeHome(); defer { h.cleanup() }

@@ -132,16 +132,11 @@ private struct QuickCleanRow: View {
         if c.isScanning {
             Text("Scanning for junk…")
         } else if c.isCleaning, let p = c.progress {
-            if p.waitingForPassword {
-                Text("Cleaning system items…")
-            } else {
-                Text("Cleaning \(min(p.done + 1, p.total)) of \(p.total) · Freed \(CleanerPage.format(p.freedBytes))")
-            }
+            Text("Cleaning \(min(p.done + 1, p.total)) of \(p.total) · Freed \(CleanerPage.format(p.freedBytes))")
         } else if c.quickArmed {
             Text(c.selectedItems.isEmpty ? "Nothing to clean" : "\(c.selectedItems.count) items found")
         } else if let r = c.lastReport, !c.lastRunWasPreview {
             Text("Freed \(CleanerPage.format(r.freedBytes))"
-                 + (c.lastMemoryFreed.map { " · RAM \(CleanerPage.format($0))" } ?? "")
                  + (c.waiting.isEmpty ? "" : " · waiting for \(c.waitingGroups.map(\.name).joined(separator: ", "))"))
         } else {
             Text("Junk cleaner")

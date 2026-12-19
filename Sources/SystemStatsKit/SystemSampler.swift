@@ -80,19 +80,6 @@ public final class SystemSampler {
                         idle: UInt64(info.cpu_ticks.2), nice: UInt64(info.cpu_ticks.3))
     }
 
-    /// Free physical memory right now (free pages × page size), for "memory freed" by a purge.
-    public static func freeMemoryBytes() -> UInt64? {
-        var stats = vm_statistics64_data_t()
-        var count = mach_msg_type_number_t(MemoryLayout<vm_statistics64_data_t>.size / MemoryLayout<integer_t>.size)
-        let r = withUnsafeMutablePointer(to: &stats) {
-            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
-                host_statistics64(mach_host_self(), HOST_VM_INFO64, $0, &count)
-            }
-        }
-        guard r == KERN_SUCCESS else { return nil }
-        return UInt64(stats.free_count) * UInt64(vm_kernel_page_size)
-    }
-
     private static func memoryUsed() -> UInt64? {
         var stats = vm_statistics64_data_t()
         var count = mach_msg_type_number_t(MemoryLayout<vm_statistics64_data_t>.size / MemoryLayout<integer_t>.size)
