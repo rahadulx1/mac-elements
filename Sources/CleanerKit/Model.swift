@@ -42,6 +42,13 @@ public struct CleanItem: Identifiable, Hashable, Sendable {
     public var needsAdmin: Bool
     public var defaultSelected: Bool
     public var disabledReason: String?
+    /// Its app is open: cleaned automatically once that app quits (set by the scanner).
+    public var waitsForQuit: Bool = false
+
+    /// Safe to delete while its app runs: finished crash reports and logs (nothing the app reads back).
+    public var safeWhileOpen: Bool {
+        category == .logs || paths.contains { $0.path.contains("/Crashpad/completed") }
+    }
 
     /// Stable id: "<category.rawValue>:<key>", key = first path's `path`, or
     /// "tool arg1 arg2" for commands, or the snapshot date.

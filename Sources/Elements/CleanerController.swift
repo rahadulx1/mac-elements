@@ -1,6 +1,7 @@
 import AppKit
 import CleanerKit
 import Foundation
+import SystemStatsKit
 
 /// Drives the Cleaner page: scans every category concurrently off the main thread (results arrive per
 /// category), keeps the selection, and runs `Cleaner.clean` with a fresh running-app check.
@@ -32,6 +33,13 @@ final class CleanerController: ObservableObject {
     @Published private(set) var quickArmed = false
     /// Passwordless cleaning is set up and current (checked off the main thread).
     @Published private(set) var passwordlessReady = false
+    /// Items whose app was open at Clean time; cleaned automatically once that app quits.
+    @Published private(set) var waiting: [CleanItem] = []
+    /// Memory freed by the last clean's purge (nil: no purge ran).
+    @Published private(set) var lastMemoryFreed: UInt64?
+    private var waitObserver: NSObjectProtocol?
+    private var waitTimer: Timer?
+    private var waitCleaning = false
 
     /// Bumped on every scan and on cancel; results from an older scan are dropped.
     private var generation = 0
@@ -182,6 +190,7 @@ final class CleanerController: ObservableObject {
         phase = .cleaning
         lastReport = nil
         progress = CleanProgress(done: 0, total: items.count, current: "", freedBytes: 0)
+        lastMemoryFreed = nil
 
         let env = CleanerEnvironment.live()
         let fda = hasFullDiskAccess
@@ -194,6 +203,7 @@ final class CleanerController: ObservableObject {
 
         Task.detached(priority: .userInitiated) { [self] in
             let before = Self.volumeAvailable()
+            let memBefore = SystemSampler.freeMemoryBytes()
             // Fresh running check at clean time, not the scan-time one.
             let ctx = ScanContext(env: env, hasFullDiskAccess: fda, running: RunningSet.live(),
                                   runner: ProcessRunner(timeout: 1800))
@@ -204,24 +214,125 @@ final class CleanerController: ObservableObject {
                                        progress: { p in
                                            // In order, on the main thread.
                                            DispatchQueue.main.async { MainActor.assumeIsolated { self.progress = p } }
-                                       })
+                                       },
+                                       freeMemory: true)   // one Clean frees storage and RAM together
+            var memFreed: UInt64?
+            if report.memoryPurged, let a = memBefore, let b = SystemSampler.freeMemoryBytes() {
+                memFreed = b > a ? b - a : 0
+            }
             // Snapshot sizes are unknown up front: credit whatever the volume gained beyond the known sizes.
             if hasSnapshots, !dryRun, let before, let after = Self.volumeAvailable(), after > before {
                 let delta = UInt64(after - before)
                 if delta > report.freedBytes { report.freedBytes = delta }
             }
-            await self.finishClean(report, rescan: !dryRun)
+            await self.finishClean(report, rescan: !dryRun, memoryFreed: memFreed)
         }
     }
 
-    private func finishClean(_ report: CleanReport, rescan: Bool) {
+    private func finishClean(_ report: CleanReport, rescan: Bool, memoryFreed: UInt64?) {
         progress = nil
         lastReport = report
+        lastMemoryFreed = memoryFreed
+        if rescan { addWaiting(report.deferred) }
         phase = .done(report)
         guard rescan else { return }   // a preview changed nothing
         refreshPasswordless()
         StatsController.shared.refreshStorage()
         startScan(keepReport: true)
+    }
+
+    // MARK: - Waiting for open apps to quit
+
+    /// Display name of an item's owner ("Google Chrome", "brew").
+    nonisolated static func ownerName(_ owner: Owner?) -> String {
+        switch owner {
+        case .bundleID(let id):
+            if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) {
+                return FileManager.default.displayName(atPath: url.path).replacingOccurrences(of: ".app", with: "")
+            }
+            return id
+        case .process(let name): return name
+        case nil: return "an app"
+        }
+    }
+
+    /// Waiting items grouped by owner: (name, bytes), largest first.
+    var waitingGroups: [(name: String, bytes: UInt64)] {
+        var sums: [String: UInt64] = [:]
+        for item in waiting { sums[Self.ownerName(item.owner), default: 0] &+= item.size ?? 0 }
+        return sums.map { ($0.key, $0.value) }.sorted { $0.bytes > $1.bytes }
+    }
+
+    private func addWaiting(_ items: [CleanItem]) {
+        guard !items.isEmpty else { return }
+        let known = Set(waiting.map(\.id))
+        waiting += items.filter { !known.contains($0.id) }
+        startWaitWatch()
+    }
+
+    /// App quits arrive as notifications; command-line owners (brew, node) are polled.
+    private func startWaitWatch() {
+        if waitObserver == nil {
+            waitObserver = NSWorkspace.shared.notificationCenter.addObserver(
+                forName: NSWorkspace.didTerminateApplicationNotification, object: nil, queue: .main) { [weak self] _ in
+                // A moment's grace, so an app that relaunches right away keeps its cache.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                    MainActor.assumeIsolated { self?.cleanWaitingIfQuit() }
+                }
+            }
+        }
+        if waitTimer == nil {
+            let t = Timer(timeInterval: 10, repeats: true) { [weak self] _ in
+                MainActor.assumeIsolated { self?.cleanWaitingIfQuit() }
+            }
+            t.tolerance = 3
+            RunLoop.main.add(t, forMode: .common)
+            waitTimer = t
+        }
+    }
+
+    private func stopWaitWatchIfDone() {
+        guard waiting.isEmpty else { return }
+        if let o = waitObserver { NSWorkspace.shared.notificationCenter.removeObserver(o) }
+        waitObserver = nil
+        waitTimer?.invalidate()
+        waitTimer = nil
+    }
+
+    /// Cleans the waiting items whose app has quit (the cleaner re-checks the rules and running state).
+    private func cleanWaitingIfQuit() {
+        guard !waiting.isEmpty, !waitCleaning, !isCleaning else { return }
+        waitCleaning = true
+        let items = waiting
+        let env = CleanerEnvironment.live()
+        let fda = hasFullDiskAccess
+        let script = adminScriptURL ?? Bundle.main.bundleURL.appending(path: "Contents/Resources/clean-admin.sh")
+        Task.detached(priority: .utility) { [self] in
+            let running = RunningSet.live()
+            let ready = items.filter { !running.isRunning($0.owner) }
+            var report = CleanReport()
+            if !ready.isEmpty {
+                let ctx = ScanContext(env: env, hasFullDiskAccess: fda, running: running,
+                                      runner: ProcessRunner(timeout: 1800))
+                report = Cleaner.clean(ready, ctx: ctx, rules: PathRules(env: env), admin: OsascriptAdminRunner(),
+                                       adminScript: script, dryRun: false)
+            }
+            let readyIDs = Set(ready.map(\.id)), stillWaiting = Set(report.deferred.map(\.id))
+            let result = report
+            await MainActor.run {
+                self.waitCleaning = false
+                self.waiting.removeAll { readyIDs.contains($0.id) && !stillWaiting.contains($0.id) }
+                if !ready.isEmpty {
+                    var r = self.lastReport ?? CleanReport()
+                    r.freedBytes &+= result.freedBytes
+                    r.skipped += result.skipped
+                    self.lastReport = r
+                    if case .done = self.phase { self.phase = .done(r) }
+                    StatsController.shared.refreshStorage()
+                }
+                self.stopWaitWatchIfDone()
+            }
+        }
     }
 
     func openFullDiskAccessSettings() {

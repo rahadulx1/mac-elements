@@ -73,7 +73,8 @@ private let adminScriptPath: String = {
 /// Runs Resources/clean-admin.sh with stub RM/TMUTIL/FIND that only record their arguments.
 /// Never as root: as root the script ignores the overrides and would use the real tools.
 private func runAdminScript(_ manifest: String, bashFlags: [String] = [], extraEnv: (URL) -> [String: String] = { _ in [:] })
-    -> (status: Int32, stderr: String, rm: String, tmutil: String, pwned: Bool, find: String, rmPath: String)? {
+    -> (status: Int32, stderr: String, rm: String, tmutil: String, pwned: Bool, find: String, rmPath: String,
+        purge: String)? {
     guard getuid() != 0, geteuid() != 0 else { print("  skip: admin script tests never run as root"); return nil }
     let h = FakeHome(); defer { h.cleanup() }
     let rmLog = h.base / "rm.log", tmLog = h.base / "tmutil.log", findLog = h.base / "find.log"
@@ -85,6 +86,11 @@ private func runAdminScript(_ manifest: String, bashFlags: [String] = [], extraE
         return u
     }
     let rm = stub("rm-stub", rmLog), tm = stub("tmutil-stub", tmLog), find = stub("find-stub", findLog)
+    let purgeLog = h.base / "purge.log"
+    let purge = h.base / "purge-stub"
+    FileManager.default.createFile(atPath: purge.path,
+                                   contents: Data("#!/bin/bash\necho called >> '\(purgeLog.path)'\n".utf8))
+    chmod(purge.path, 0o755)
     let m = h.base / "manifest.txt"
     FileManager.default.createFile(atPath: m.path, contents: Data(manifest.utf8))
     let p = Process()
@@ -95,6 +101,7 @@ private func runAdminScript(_ manifest: String, bashFlags: [String] = [], extraE
     env["RM"] = rm.path
     env["TMUTIL"] = tm.path
     env["FIND"] = find.path
+    env["PURGE"] = purge.path
     p.environment = env
     let err = Pipe()
     p.standardError = err
@@ -105,7 +112,18 @@ private func runAdminScript(_ manifest: String, bashFlags: [String] = [], extraE
     p.waitUntilExit()
     let read = { (u: URL) in (try? String(contentsOf: u, encoding: .utf8)) ?? "" }
     return (p.terminationStatus, String(decoding: data, as: UTF8.self), read(rmLog), read(tmLog),
-            exists(h.base / "pwned"), read(findLog), rm.path)
+            exists(h.base / "pwned"), read(findLog), rm.path, read(purgeLog))
+}
+
+/// Records each manifest's contents at call time.
+final class RecordingAdmin: AdminRunner, @unchecked Sendable {
+    var manifests: [String] = []
+    let result: AdminResult
+    init(result: AdminResult = .ok) { self.result = result }
+    func run(scriptPath: String, manifestPath: String) -> AdminResult {
+        manifests.append((try? String(contentsOfFile: manifestPath, encoding: .utf8)) ?? "")
+        return result
+    }
 }
 
 final class ProgressLog: @unchecked Sendable {
@@ -163,7 +181,7 @@ func deleterTests() {
         expectEqual(r.skipped.map(\.item), ["X", "Y"])
         expectEqual(r.skipped.map(\.reason), ["not allowed", "not allowed"])
     }
-    test("itemThatStartedRunningIsSkipped") {
+    test("itemThatStartedRunningIsDeferredUntilItQuits") {
         let s = Setup(running: RunningSet(bundleIDs: ["com.foo.App"])); defer { s.h.cleanup() }
         let f = s.h.file("Library/Caches/com.foo.app/blob", bytes: 10)
         let item = CleanItem(category: .userCaches, title: "Foo", paths: [s.h.home / "Library/Caches/com.foo.app"],
@@ -174,9 +192,47 @@ func deleterTests() {
                               action: .deleteContents, size: 10)
         let r = s.clean([item, item2])
         expect(exists(f) && exists(g), "still there")
-        expectEqual(r.skipped.map(\.item), ["Foo", "Foo2"])
-        expectEqual(r.skipped.map(\.reason), ["open", "open"])
+        expectEqual(r.skipped.count, 0)
+        expectEqual(r.deferred.map(\.title), ["Foo", "Foo2"])
         expectEqual(r.freedBytes, 0)
+    }
+    test("crashReportsAndLogsAreCleanedWhileTheAppIsOpen") {
+        let s = Setup(running: RunningSet(bundleIDs: ["com.google.Chrome"])); defer { s.h.cleanup() }
+        let crash = s.h.file("Library/Application Support/Google/Chrome/Crashpad/completed/r.dmp", bytes: 10)
+        let log = s.h.file("Library/Logs/Google/x.log", bytes: 10).deletingLastPathComponent()
+        let items = [
+            CleanItem(category: .browsers, title: "Chrome — Crashpad/completed", paths: [crash],
+                      action: .deleteContents, size: 10, owner: .bundleID("com.google.Chrome")),
+            CleanItem(category: .logs, title: "Google", paths: [log], action: .deleteContents, size: 10,
+                      owner: .bundleID("com.google.Chrome")),
+        ]
+        expect(items.allSatisfy(\.safeWhileOpen))
+        let r = s.clean(items)
+        expect(!exists(crash) && !exists(log))
+        expectEqual(r.deferred.count, 0)
+        expectEqual(r.freedBytes, 20)
+    }
+    test("freeMemoryAddsOnePurgeLineEvenWithoutAdminItems") {
+        let s = Setup(); defer { s.h.cleanup() }
+        let admin = RecordingAdmin()
+        let r = Cleaner.clean([], ctx: s.ctx, rules: s.rules, admin: admin, adminScript: s.script, dryRun: false,
+                              freeMemory: true)
+        expectEqual(admin.manifests, ["purge\tmemory\n"])
+        expect(r.memoryPurged)
+        let p = Cleaner.clean([], ctx: s.ctx, rules: s.rules, admin: RecordingAdmin(), adminScript: s.script,
+                              dryRun: true, freeMemory: true)
+        expectEqual(p.preview, ["Free up memory (purge)"])
+        let c = RecordingAdmin(result: .cancelled)
+        let rc = Cleaner.clean([], ctx: s.ctx, rules: s.rules, admin: c, adminScript: s.script, dryRun: false,
+                               freeMemory: true)
+        expect(!rc.memoryPurged && rc.adminCancelled)
+    }
+    test("adminScriptPurgesMemory") {
+        guard let r = runAdminScript("purge\tmemory\npurge\t/etc\n") else { return }
+        expectEqual(r.purge, "called\n")
+        expect(r.stderr.contains("rejected: purge\t/etc\n"), r.stderr)
+        guard let su = runAdminScript("purge\tmemory\n", extraEnv: { _ in ["SUDO_UID": "501"] }) else { return }
+        expectEqual(su.purge, "called\n")     // allowed on the passwordless route
     }
     test("leftoversGoToTrash") {
         let s = Setup(); defer { s.h.cleanup() }

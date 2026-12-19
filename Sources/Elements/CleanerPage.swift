@@ -116,7 +116,12 @@ struct CleanerPage: View {
                 }
                 .frame(maxHeight: 140)
             } else {
-                Text("Freed \(Self.format(r.freedBytes))").font(.subheadline.weight(.semibold))
+                Text("Freed \(Self.format(r.freedBytes))" + (c.lastMemoryFreed.map { " · Memory freed \(Self.format($0))" } ?? ""))
+                    .font(.subheadline.weight(.semibold))
+            }
+            ForEach(c.waitingGroups, id: \.name) { g in
+                Label("Waiting for \(g.name) to quit · \(Self.format(g.bytes))", systemImage: "hourglass")
+                    .font(.caption).foregroundStyle(.orange)
             }
             if r.adminCancelled {
                 Text("Admin items skipped — password prompt was cancelled")
@@ -291,6 +296,8 @@ private struct ItemRow: View {
                 Text(item.title).lineLimit(1).truncationMode(.middle)
                 if let reason = item.disabledReason {
                     Text(reason).font(.caption).foregroundStyle(.secondary)
+                } else if item.waitsForQuit {
+                    Text("Open: cleaned automatically after it quits").font(.caption).foregroundStyle(.orange)
                 }
             }
             .help(item.paths.first?.path ?? item.title)

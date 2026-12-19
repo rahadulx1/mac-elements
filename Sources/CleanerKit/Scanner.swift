@@ -1,11 +1,10 @@
 import Foundation
 
 public enum Scanner {
-    public static let runningReason = "Open — quit to clean"
 
     /// Catalog items for `c`, sized (allocated bytes, concurrently) and sorted largest first.
     /// Items without paths (placeholders) keep `size == nil`. Every item gets its owner; an item
-    /// whose owner is running keeps its size but is disabled ("Open — quit to clean") and unchecked.
+    /// whose owner is running is marked `waitsForQuit` (cleaned once that app quits).
     public static func scan(_ c: CategoryID, _ ctx: ScanContext) -> [CleanItem] {
         var items = Catalog.items(c, ctx)
         let tools = ToolItems.items(c, ctx)
@@ -26,10 +25,8 @@ public enum Scanner {
             if items[i].owner == nil, let first = paths[i].first {
                 items[i].owner = Ownership.owner(forPath: first, env: ctx.env)
             }
-            if ctx.running.isRunning(items[i].owner) {
-                items[i].disabledReason = items[i].disabledReason ?? runningReason
-                items[i].defaultSelected = false
-            }
+            // Open app: stays selectable; Clean defers it until the app quits.
+            items[i].waitsForQuit = !items[i].safeWhileOpen && ctx.running.isRunning(items[i].owner)
         }
         return items.sorted { a, b in
             let sa = a.size ?? 0, sb = b.size ?? 0

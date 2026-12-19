@@ -51,7 +51,7 @@ extension RunningSet {
     }
 }
 
-/// Who owns a cleanable path, for the "Open — quit to clean" check.
+/// Who owns a cleanable path, for the "is its app open" check.
 public enum Ownership {
     /// Folder paths (relative to a category root, compared case-insensitively) that carry no
     /// bundle id in their name.

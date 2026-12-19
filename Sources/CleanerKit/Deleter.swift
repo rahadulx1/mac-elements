@@ -7,6 +7,10 @@ public struct CleanReport: Sendable {
     /// `item` is the item's title.
     public var skipped: [(item: String, reason: String)]
     public var adminCancelled: Bool
+    /// Items whose app was open: not touched; clean them once it quits.
+    public var deferred: [CleanItem] = []
+    /// The memory purge ran.
+    public var memoryPurged = false
     /// Dry run only: one line per action that would have been taken ("Remove /path", "Run brew …").
     public var preview: [String]
     /// Dry run only: sum of the sizes of the items in `preview`.
@@ -129,6 +133,9 @@ private final class StderrBox: @unchecked Sendable { var data = Data() }
 
 /// The newline-separated file `clean-admin.sh` reads: `rm\t<abs path>` or `snapshot\t<date>`.
 public enum AdminManifest {
+    /// Frees cached file memory (`/usr/sbin/purge`).
+    public static let purgeLine = "purge\tmemory"
+
     /// Lines for every acceptable entry; `rejected` holds each refused path (or date / title).
     public static func build(_ items: [CleanItem], rules: PathRules) -> (text: String, rejected: [String]) {
         var lines: [String] = [], rejected: [String] = []
@@ -205,7 +212,6 @@ public enum AdminManifest {
 }
 
 public enum Cleaner {
-    public static let openReason = "open"
     public static let notAllowedReason = "not allowed"
     public static let differentFilesystemReason = "different filesystem"
 
@@ -217,11 +223,12 @@ public enum Cleaner {
     /// Order: running re-check → user deletes/trash → user commands → one admin call.
     /// Failures are recorded per item and the run continues. `ctx.running` must be fresh.
     /// Under `dryRun` it records what it would do in `report.preview` and touches nothing.
-    /// `progress` is called on the calling thread.
+    /// `progress` is called on the calling thread. `freeMemory` adds one `purge` (macOS's own command
+    /// that frees cached file memory) to the admin step, so storage and RAM are cleaned together.
     public static func clean(_ items: [CleanItem], ctx: ScanContext, rules: PathRules,
                              admin: AdminRunner, adminScript: URL, dryRun: Bool,
                              trash: (URL) throws -> Void = { try FileManager.default.trashItem(at: $0, resultingItemURL: nil) },
-                             progress: (CleanProgress) -> Void = { _ in })
+                             progress: (CleanProgress) -> Void = { _ in }, freeMemory: Bool = false)
         -> CleanReport {
         var report = CleanReport()
         var done = 0, total = 0
@@ -239,7 +246,11 @@ public enum Cleaner {
         var todo: [CleanItem] = []
         for item in items {
             let owner = item.owner ?? item.paths.first.flatMap { Ownership.owner(forPath: $0, env: ctx.env) }
-            if ctx.running.isRunning(owner) { skip(item, openReason) } else { todo.append(item) }
+            if !item.safeWhileOpen && ctx.running.isRunning(owner) {
+                report.deferred.append(item)
+            } else {
+                todo.append(item)
+            }
         }
         let adminItems = todo.filter(isAdmin)
         let userItems = todo.filter { !isAdmin($0) }
@@ -296,14 +307,16 @@ public enum Cleaner {
             included.append(item)
             lines += e.lines
         }
+        if freeMemory { lines.append(AdminManifest.purgeLine) }
         func finish() -> CleanReport {
             done = total
             step("")
             return report
         }
-        guard !included.isEmpty else { return finish() }
+        guard !lines.isEmpty else { return finish() }
         if dryRun {
             for line in lines {
+                if line == AdminManifest.purgeLine { report.preview.append("Free up memory (purge)"); continue }
                 let parts = line.split(separator: "\t", maxSplits: 1).map(String.init)
                 guard parts.count == 2 else { continue }
                 report.preview.append(parts[0] == "snapshot" ? "Delete snapshot \(parts[1]) (admin)"
@@ -311,7 +324,7 @@ public enum Cleaner {
             }
             return finish()
         }
-        step("System items (admin)", admin: true)
+        step(included.isEmpty ? "Freeing up memory" : "System items (admin)", admin: true)
         guard FileManager.default.isReadableFile(atPath: adminScript.path) else {
             included.forEach { skip($0, "admin script missing") }
             return finish()
@@ -326,6 +339,7 @@ public enum Cleaner {
         switch result {
         case .ok:
             included.forEach(freed)
+            report.memoryPurged = freeMemory
         case .cancelled:
             report.adminCancelled = true
             included.forEach { skip($0, "cancelled") }

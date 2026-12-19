@@ -76,7 +76,7 @@ func ownershipTests() {
         expect(live.processNames.contains(ProcessInfo.processInfo.processName), "\(live.processNames.count) names")
         expect(live.processNames.count > 5)
     }
-    test("runningAppItemDisabled") {
+    test("runningAppItemWaitsForQuitInsteadOfBeingDisabled") {
         let h = FakeHome(); defer { h.cleanup() }
         h.file("Library/Caches/com.foo.app/x", bytes: 50_000)
         h.file("Library/Caches/com.bar.app/x", bytes: 10_000)
@@ -86,15 +86,17 @@ func ownershipTests() {
         let items = Scanner.scan(.userCaches, ctx)
         let foo = items.first { $0.title == "com.foo.app" }
         let bar = items.first { $0.title == "com.bar.app" }
-        expectEqual(foo?.disabledReason, "Open — quit to clean")
-        expectEqual(foo?.defaultSelected, false)
+        expectEqual(foo?.disabledReason, nil)
+        expectEqual(foo?.waitsForQuit, true)
+        expectEqual(foo?.defaultSelected, true)
         expectEqual(foo?.owner, .bundleID("com.foo.app"))
         expect((foo?.size ?? 0) >= 50_000)
         expectEqual(bar?.disabledReason, nil)
+        expectEqual(bar?.waitsForQuit, false)
         expectEqual(bar?.defaultSelected, true)
         expectEqual(bar?.owner, .bundleID("com.bar.app"))
         let brew = Scanner.scan(.developer, ctx).first { $0.title == "Homebrew cache" }
-        expectEqual(brew?.disabledReason, "Open — quit to clean")
+        expectEqual(brew?.waitsForQuit, true)
         expectEqual(brew?.owner, .process("brew"))
     }
     test("appleUnprefixedCachesSkipped") {

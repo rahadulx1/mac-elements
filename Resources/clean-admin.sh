@@ -4,7 +4,7 @@
 # one-time setup is done, passwordless via sudo as the root-owned copy in /Library/PrivilegedHelperTools.
 # Under sudo (SUDO_UID set) Time Machine snapshots are refused: they always need the password.
 #
-# The manifest has one entry per line:  rm<TAB><absolute path>  or  snapshot<TAB><date>.
+# The manifest has one entry per line:  rm<TAB><absolute path>, snapshot<TAB><date>, or purge<TAB>memory.
 # Every entry is re-checked here against fixed prefixes (mirrors PathRules.adminPrefixes);
 # anything else is echoed to stderr as "rejected: <line>". Always exits 0.
 # Invoked as `/bin/bash -p` with a minimal environment; the lines below are defence in depth.
@@ -18,10 +18,12 @@ if [ "$EUID" -eq 0 ]; then
     RM=/bin/rm
     TMUTIL=/usr/bin/tmutil
     FIND=/usr/bin/find
+    PURGE=/usr/sbin/purge
 else
     RM=${RM:-/bin/rm}
     TMUTIL=${TMUTIL:-/usr/bin/tmutil}
     FIND=${FIND:-/usr/bin/find}
+    PURGE=${PURGE:-/usr/sbin/purge}
 fi
 
 reject() { printf 'rejected: %s\t%s\n' "$1" "$2" >&2; }
@@ -128,6 +130,13 @@ while IFS=$'\t' read -r verb arg || [ -n "${verb:-}" ]; do
                 reject "$verb" "$arg"   # passwordless route: local backups need the password
             elif [[ "$arg" =~ ^[0-9][0-9-]*$ ]]; then
                 "$TMUTIL" deletelocalsnapshots "$arg"
+            else
+                reject "$verb" "$arg"
+            fi ;;
+        purge)
+            # macOS's own command: frees cached file memory. No arguments.
+            if [ "$arg" = "memory" ]; then
+                "$PURGE"
             else
                 reject "$verb" "$arg"
             fi ;;

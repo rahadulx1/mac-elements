@@ -140,7 +140,9 @@ private struct QuickCleanRow: View {
         } else if c.quickArmed {
             Text(c.selectedItems.isEmpty ? "Nothing to clean" : "\(c.selectedItems.count) items found")
         } else if let r = c.lastReport, !c.lastRunWasPreview {
-            Text("Freed \(CleanerPage.format(r.freedBytes))" + (r.skipped.isEmpty ? "" : " · \(r.skipped.count) skipped"))
+            Text("Freed \(CleanerPage.format(r.freedBytes))"
+                 + (c.lastMemoryFreed.map { " · RAM \(CleanerPage.format($0))" } ?? "")
+                 + (c.waiting.isEmpty ? "" : " · waiting for \(c.waitingGroups.map(\.name).joined(separator: ", "))"))
         } else {
             Text("Junk cleaner")
         }
