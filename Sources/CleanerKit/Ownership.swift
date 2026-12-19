@@ -60,6 +60,7 @@ public enum Ownership {
         "Firefox": .bundleID("org.mozilla.firefox"),
         "Code": .bundleID("com.microsoft.VSCode"),
         "Slack": .bundleID("com.tinyspeck.slackmacgap"),
+        "Adobe": .bundleID("com.adobe"),                 // any running Adobe app (prefix match)
         "Homebrew": .process("brew"),
         ".npm": .process("node"),
         ".cargo": .process("cargo"),
@@ -100,6 +101,7 @@ public enum Ownership {
             guard let rel = below(home, target) else { continue }
             if rel.count >= 3, rel[0] == "Library", rel[1] == "Containers" { return .bundleID(rel[2]) }
             if rel.count >= 3, rel[0] == "Library", rel[1] == "Developer" { return .bundleID(xcodeBundleID) }
+            if rel.count >= 2, rel[0] == ".cache" { return .process(rel[1]) }   // ~/.cache/<tool>
             if rel.count >= 3, rel[0] == "Library", rel[1] == "Group Containers" {
                 let id = stripContainerPrefix(rel[2])
                 return id.contains(".") ? .bundleID(id) : nil

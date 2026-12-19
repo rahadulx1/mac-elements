@@ -7,7 +7,7 @@ public enum ToolItems {
     public static func items(_ c: CategoryID, _ ctx: ScanContext) -> [CleanItem] {
         switch c {
         case .developer:
-            return brew(ctx) + docker(ctx) + simulators(ctx) + runtimes(ctx) + pnpm(ctx) + go(ctx)
+            return brew(ctx) + docker(ctx) + simulators(ctx) + runtimes(ctx) + pnpm(ctx) + go(ctx) + conda(ctx)
         case .snapshots: return snapshots(ctx)
         case .installers: return updates(ctx)
         default: return []
@@ -135,6 +135,17 @@ public enum ToolItems {
         return [CleanItem(category: .developer, title: "pnpm store",
                           action: .command(tool: "pnpm", args: ["store", "prune"]),
                           size: allocatedSize(of: store), owner: .process("pnpm"))]
+    }
+
+    /// Conda's downloaded package tarballs and extracted packages no environment uses.
+    private static func conda(_ ctx: ScanContext) -> [CleanItem] {
+        guard locateTool("conda", in: ctx.env) != nil else { return [] }
+        let pkgs = ["miniconda3/pkgs", "anaconda3/pkgs", "miniforge3/pkgs", ".conda/pkgs"]
+            .map { ctx.env.home.appending(path: $0) }.filter(exists)
+        guard !pkgs.isEmpty else { return [] }
+        return [CleanItem(category: .developer, title: "Conda package cache",
+                          action: .command(tool: "conda", args: ["clean", "--all", "--yes"]),
+                          size: pkgs.reduce(0) { $0 &+ allocatedSize(of: $1) }, owner: .process("conda"))]
     }
 
     private static func go(_ ctx: ScanContext) -> [CleanItem] {

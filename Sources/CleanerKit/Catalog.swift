@@ -179,7 +179,18 @@ public enum Catalog {
         tmpItems(&b)
         b.addChildren(of: b.home / "Library/Saved Application State") { $0.hasSuffix(".savedState") }
         electronCaches(&b)
+        // ~/.cache: the XDG cache folder command-line tools use (uv, pip, Prisma, Puppeteer, …).
+        // Hugging Face holds downloaded models: offered, but unchecked.
+        for name in entries(b.home / ".cache") {
+            b.add(b.home / ".cache" / name, defaultSelected: !xdgUncheckedCaches.contains(name.lowercased()))
+        }
+        let adobe = b.home / "Library/Application Support/Adobe/Common"
+        b.addChildren(of: adobe / "Media Cache Files")
+        b.addChildren(of: adobe / "Media Cache")
     }
+
+    /// `~/.cache` children that are large downloads people keep on purpose (models).
+    static let xdgUncheckedCaches: Set<String> = ["huggingface", "torch", "lm-studio", "whisper"]
 
     /// `$TMPDIR` children untouched for 3 days. Live daemon state is left alone: dot names,
     /// `com.apple*`, names of running processes, sockets and FIFOs. A folder is aged by the newest
@@ -261,6 +272,15 @@ public enum Catalog {
             b.addChildren(of: b.home / rel)
         }
         b.addChildren(of: b.home / ".m2/repository", defaultSelected: false)
+        // More Xcode: SwiftUI previews, documentation, Playground and test devices.
+        b.addChildren(of: xcode / "UserData/Previews")
+        b.addChildren(of: xcode / "DocumentationCache")
+        b.addChildren(of: b.home / "Library/Developer/XCPGDevices")
+        b.addChildren(of: b.home / "Library/Developer/XCTestDevices")
+        b.addChildren(of: b.home / ".android/cache")
+        // Older Gradle wrapper versions and NuGet packages re-download when needed: unchecked.
+        b.addChildren(of: b.home / ".gradle/wrapper/dists", defaultSelected: false)
+        b.addChildren(of: b.home / ".nuget/packages", defaultSelected: false)
         let caches = b.home / "Library/Caches"
         for name in entries(caches)
         where claimant(ofCachesChild: name, ownBundleID: b.ctx.env.ownBundleID, root: b.ctx.env.root) == .developer {

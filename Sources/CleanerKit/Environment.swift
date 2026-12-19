@@ -18,7 +18,8 @@ public struct CleanerEnvironment: Sendable {
     public static func live() -> CleanerEnvironment {
         let home = FileManager.default.homeDirectoryForCurrentUser
         let raw = ["/opt/homebrew/bin", "/usr/local/bin", "~/.cargo/bin", "~/go/bin",
-                   "/usr/local/go/bin", "~/.bun/bin", "/usr/bin", "/usr/sbin"]
+                   "/usr/local/go/bin", "~/.bun/bin", "/usr/bin", "/usr/sbin",
+                   "~/miniconda3/bin", "~/anaconda3/bin", "~/miniforge3/bin", "/opt/homebrew/Caskroom/miniconda/base/bin"]
         let paths = raw.map { p in
             p.hasPrefix("~/") ? home.appending(path: String(p.dropFirst(2))).path : p
         }

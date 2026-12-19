@@ -25,6 +25,9 @@ public struct PathRules: Sendable {
         Row(.home, "Library/Group Containers/*/Library/Caches"),       // rule C
         Row(.tmp, ""),
         Row(.home, "Library/Saved Application State"),
+        Row(.home, ".cache"),                                           // XDG caches of CLI tools
+        Row(.home, "Library/Application Support/Adobe/Common/Media Cache Files"),
+        Row(.home, "Library/Application Support/Adobe/Common/Media Cache"),
         // 2. Logs
         Row(.home, "Library/Logs"),
         Row(.home, "Library/Application Support/CrashReporter"),
@@ -38,6 +41,13 @@ public struct PathRules: Sendable {
         Row(.home, "Library/Developer/Xcode/Products"),
         Row(.home, "Library/Developer/CoreSimulator/Caches"),
         Row(.home, "Library/Developer/CoreSimulator/Devices"),
+        Row(.home, "Library/Developer/Xcode/UserData/Previews"),
+        Row(.home, "Library/Developer/Xcode/DocumentationCache"),
+        Row(.home, "Library/Developer/XCPGDevices"),
+        Row(.home, "Library/Developer/XCTestDevices"),
+        Row(.home, ".android/cache"),
+        Row(.home, ".gradle/wrapper/dists"),
+        Row(.home, ".nuget/packages"),
         Row(.home, ".npm/_cacache"),
         Row(.home, "Library/pnpm/store"),
         Row(.home, ".cargo/registry/cache"),

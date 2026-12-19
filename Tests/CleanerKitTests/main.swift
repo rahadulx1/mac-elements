@@ -8,6 +8,7 @@ leftoverTests()
 toolItemsTests()
 deleterTests()
 adminHelperTests()
+extraCategoryTests()
 internalTests()
 
 if failures > 0 {
