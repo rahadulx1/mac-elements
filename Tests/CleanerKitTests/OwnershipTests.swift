@@ -93,7 +93,7 @@ func ownershipTests() {
         expectEqual(bar?.disabledReason, nil)
         expectEqual(bar?.defaultSelected, true)
         expectEqual(bar?.owner, .bundleID("com.bar.app"))
-        let brew = Scanner.scan(.developer, ctx).first { $0.title == "downloads" }
+        let brew = Scanner.scan(.developer, ctx).first { $0.title == "Homebrew cache" }
         expectEqual(brew?.disabledReason, "Open — quit to clean")
         expectEqual(brew?.owner, .process("brew"))
     }

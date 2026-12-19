@@ -284,7 +284,13 @@ public enum Catalog {
         let caches = b.home / "Library/Caches"
         for name in entries(caches)
         where claimant(ofCachesChild: name, ownBundleID: b.ctx.env.ownBundleID, root: b.ctx.env.root) == .developer {
-            b.addChildren(of: caches / name)
+            if name == "Homebrew" {
+                // One recognisable row for the whole folder (downloads, API index, bootsnap, …);
+                // `brew cleanup` keeps most of it, so it's cleaned as a folder.
+                b.addGroup(entries(caches / name).map { caches / name / $0 }, title: "Homebrew cache")
+            } else {
+                b.addChildren(of: caches / name)
+            }
         }
         electronCaches(&b)
     }
@@ -477,6 +483,16 @@ private struct Builder {
         guard rules.check(url) else { return }
         let item = CleanItem(category: category, title: title ?? url.lastPathComponent, paths: [url],
                              action: .deleteContents, needsAdmin: needsAdmin, defaultSelected: defaultSelected)
+        guard seen.insert(item.id).inserted else { return }
+        items.append(item)
+    }
+
+    /// One item covering several paths (each must pass the rules; failing ones are dropped).
+    mutating func addGroup(_ urls: [URL], title: String, defaultSelected: Bool = true) {
+        let ok = urls.filter { rules.check($0) }
+        guard !ok.isEmpty else { return }
+        let item = CleanItem(category: category, title: title, paths: ok, action: .deleteContents,
+                             defaultSelected: defaultSelected)
         guard seen.insert(item.id).inserted else { return }
         items.append(item)
     }

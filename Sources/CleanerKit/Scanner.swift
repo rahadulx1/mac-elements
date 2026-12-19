@@ -9,10 +9,6 @@ public enum Scanner {
     public static func scan(_ c: CategoryID, _ ctx: ScanContext) -> [CleanItem] {
         var items = Catalog.items(c, ctx)
         let tools = ToolItems.items(c, ctx)
-        if tools.contains(where: { $0.action == .command(tool: "brew", args: ["cleanup", "--prune=all", "-s"]) }) {
-            let brewCache = ctx.env.home.appending(path: "Library/Caches/Homebrew").standardizedFileURL.path
-            items.removeAll { $0.paths.contains { isUnder($0.standardizedFileURL.path, brewCache) } }
-        }
         if tools.contains(where: { $0.action == .command(tool: "go", args: ["clean", "-modcache"]) }) {
             let mod = ctx.env.home.appending(path: "go/pkg/mod").standardizedFileURL.path
             items.removeAll { $0.paths.contains { isUnder($0.standardizedFileURL.path, mod) } }

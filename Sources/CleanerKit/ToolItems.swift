@@ -20,6 +20,9 @@ public enum ToolItems {
         guard let tool = locateTool("brew", in: ctx.env) else { return [] }
         let r = ctx.runner.run(tool, ["cleanup", "--prune=all", "-s", "-n"])
         guard r.status == 0 else { return [] }
+        // The cache folder is its own "Homebrew cache" row; count only what lies outside it
+        // (old installed versions).
+        let cache = ctx.env.home.appending(path: "Library/Caches/Homebrew").standardizedFileURL.path + "/"
         var size: UInt64 = 0
         for line in r.stdout.split(whereSeparator: \.isNewline) {
             let prefix = "Would remove: "
@@ -27,9 +30,12 @@ public enum ToolItems {
             var path = String(line.dropFirst(prefix.count))
             if let r = path.range(of: " (") { path = String(path[..<r.lowerBound]) }
             guard path.hasPrefix("/") else { continue }
-            size &+= allocatedSize(of: URL(fileURLWithPath: path))
+            let url = URL(fileURLWithPath: path)
+            guard !(url.standardizedFileURL.path + "/").hasPrefix(cache) else { continue }
+            size &+= allocatedSize(of: url)
         }
-        return [CleanItem(category: .developer, title: "Homebrew: downloads cache and old versions",
+        guard size > 0 else { return [] }
+        return [CleanItem(category: .developer, title: "Homebrew: old versions",
                           action: .command(tool: "brew", args: ["cleanup", "--prune=all", "-s"]),
                           size: size, owner: .process("brew"))]
     }

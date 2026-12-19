@@ -27,33 +27,50 @@ func toolItemsTests() {
     test("brewItemSizedFromDryRun") {
         let h = FakeHome(); defer { h.cleanup() }
         let (ctx, t) = setup(h, tools: ["brew"])
-        let a = h.file("Library/Caches/Homebrew/downloads/a", bytes: 5000)
+        let old = h.file("opt/Cellar/wget/1.0/bin/wget", bytes: 5000).deletingLastPathComponent()
+            .deletingLastPathComponent()
+        let cached = h.file("Library/Caches/Homebrew/downloads/a", bytes: 5000)
         let missing = h.home / "nope"
         h.runner.set(t.key("brew", "cleanup", "--prune=all", "-s", "-n"),
-                     stdout: "Would remove: \(a.path) (4.9KB)\nWould remove: \(missing.path) (1MB)\nnoise\n")
+                     stdout: "Would remove: \(old.path) (4.9KB)\nWould remove: \(cached.path) (4.9KB)\n"
+                           + "Would remove: \(missing.path) (1MB)\nnoise\n")
         let items = ToolItems.items(.developer, ctx)
         expectEqual(items.count, 1)
+        expectEqual(items[0].title, "Homebrew: old versions")
         expectEqual(items[0].action, .command(tool: "brew", args: ["cleanup", "--prune=all", "-s"]))
-        expectEqual(items[0].size, allocatedSize(of: a))
+        // Only what lies outside the cache folder: the cache has its own "Homebrew cache" row.
+        expectEqual(items[0].size, allocatedSize(of: old))
         expect((items[0].size ?? 0) > 0)
         expectEqual(items[0].owner, .process("brew"))
         expect(items[0].paths.isEmpty && !items[0].needsAdmin && items[0].defaultSelected)
     }
-    test("brewReplacesCatalogPathItemInScan") {
+    test("brewWithOnlyCacheLeftoversHasNoCommandRow") {
         let h = FakeHome(); defer { h.cleanup() }
         let (ctx, t) = setup(h, tools: ["brew"])
-        let a = h.file("Library/Caches/Homebrew/downloads/a", bytes: 5000)
+        let a = h.file("Library/Caches/Homebrew/linkage.json", bytes: 4000)
+        h.runner.set(t.key("brew", "cleanup", "--prune=all", "-s", "-n"), stdout: "Would remove: \(a.path) (4KB)\n")
+        expect(ToolItems.items(.developer, ctx).isEmpty)
+    }
+    test("homebrewCacheIsOneRowAlongsideBrewCleanup") {
+        let h = FakeHome(); defer { h.cleanup() }
+        let (ctx, t) = setup(h, tools: ["brew"])
+        h.file("Library/Caches/Homebrew/api/formula.jws.json", bytes: 30_000)
+        h.file("Library/Caches/Homebrew/bootsnap/x", bytes: 5000)
+        let old = h.file("opt/Cellar/wget/1.0/x", bytes: 5000).deletingLastPathComponent()
         h.file("Library/Caches/pip/http/x", bytes: 100)
-        h.runner.set(t.key("brew", "cleanup", "--prune=all", "-s", "-n"), stdout: "Would remove: \(a.path) (5KB)\n")
+        h.runner.set(t.key("brew", "cleanup", "--prune=all", "-s", "-n"), stdout: "Would remove: \(old.path) (5KB)\n")
         let items = Scanner.scan(.developer, ctx)
-        expect(items.contains { $0.title.hasPrefix("Homebrew") })
-        expect(!items.contains { $0.paths.contains { $0.path.contains("/Homebrew") } })
+        let cache = items.first { $0.title == "Homebrew cache" }
+        expectEqual(cache?.paths.map(\.lastPathComponent).sorted(), ["api", "bootsnap"])
+        expect((cache?.size ?? 0) >= 35_000)
+        expect(cache?.defaultSelected == true)
+        expect(items.contains { $0.title == "Homebrew: old versions" })
         expect(items.contains { $0.paths.contains { $0.path.contains("/pip/") } })
-        // Without brew the path item stays.
+        // Without brew the cache row is still there.
         let h2 = FakeHome(); defer { h2.cleanup() }
         h2.file("Library/Caches/Homebrew/downloads/a", bytes: 5000)
         let ctx2 = ScanContext(env: h2.env, hasFullDiskAccess: true, runner: h2.runner)
-        expect(Scanner.scan(.developer, ctx2).contains { $0.paths.contains { $0.path.contains("/Homebrew") } })
+        expect(Scanner.scan(.developer, ctx2).contains { $0.title == "Homebrew cache" })
     }
     test("dockerParsesReclaimable") {
         let h = FakeHome(); defer { h.cleanup() }
