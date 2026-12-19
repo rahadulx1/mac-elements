@@ -91,18 +91,30 @@ public enum StatsFormat {
          down: "↓" + (s.downloadBytesPerSec.map(compactRate) ?? dash))
     }
 
-    /// Decimal (Finder) gigabytes, one decimal place under 10, e.g. "8.5", "212".
+    /// Decimal (Finder) gigabytes, one decimal place under 10, e.g. "8.5", "212". A value that
+    /// rounds to 10.0 is shown as "10".
     private static func gb(_ bytes: UInt64) -> String {
-        let v = Double(bytes) / 1e9
-        return String(format: v < 10 ? "%.1f" : "%.0f", v)
+        number(Double(bytes) / 1e9, decimals: true).text
+    }
+
+    /// Rounds first: one decimal while the rounded value stays under 10, otherwise none.
+    private static func number(_ v: Double, decimals: Bool) -> (text: String, value: Double) {
+        let tenth = (v * 10).rounded() / 10
+        if decimals && tenth < 10 { return (String(format: "%.1f", tenth), tenth) }
+        let whole = v.rounded()
+        return (String(format: "%.0f", whole), whole)
     }
 
     /// Scales to the largest unit that keeps the value at 1 or more; decimal units, one decimal under 10.
+    /// Rounding happens before the unit is fixed, so 999.6 B/s is "1.0K", never "1000B".
     private static func scaled(_ bytesPerSec: Double, units: [String]) -> (String, String) {
         var v = max(0, bytesPerSec), i = 0
         while v >= 1000 && i < units.count - 1 { v /= 1000; i += 1 }
-        let num = i == 0 ? String(format: "%.0f", v) : String(format: v < 10 ? "%.1f" : "%.0f", v)
-        return (num, units[i])
+        while true {
+            let n = number(v, decimals: i > 0)
+            if n.value >= 1000 && i < units.count - 1 { v /= 1000; i += 1; continue }
+            return (n.text, units[i])
+        }
     }
 
     /// Long form, e.g. "950 B/s", "2.4 MB/s", "120 KB/s".

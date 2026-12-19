@@ -52,4 +52,13 @@ func formatTests() {
         var t = s
         t.diskFreeBytes = 8_540_000_000; expectEqual(StatsFormat.menuBarValue(.storage, t), "8.5G")
     }
+    test("roundingStepsUpAndDropsTrailingDecimal") {
+        expectEqual(StatsFormat.compactRate(999.6), "1.0K"); expectEqual(StatsFormat.rate(999.6), "1.0 KB/s")
+        expectEqual(StatsFormat.compactRate(9_960_000), "10M"); expectEqual(StatsFormat.rate(9_960_000), "10 MB/s")
+        expectEqual(StatsFormat.compactRate(999_600), "1.0M"); expectEqual(StatsFormat.compactRate(999_400), "999K")
+        expectEqual(StatsFormat.compactRate(9_940_000), "9.9M")
+        var t = s
+        t.diskFreeBytes = 9_960_000_000; expectEqual(StatsFormat.menuBarValue(.storage, t), "10G")
+        expectEqual(StatsFormat.value(.storage, t), "10 GB free of 494 GB")
+    }
 }

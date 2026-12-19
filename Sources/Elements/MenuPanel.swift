@@ -53,10 +53,12 @@ struct MenuBarLabel: View {
         }
     }
 
-    /// Fixed width for the stacked speed text, measured once from a wide sample so the bar doesn't jump.
+    /// Fixed width for the stacked speed text: the widest of the possible shapes, measured once so
+    /// the bar doesn't jump and nothing is truncated.
     private static let networkTextWidth: CGFloat = {
         let font = NSFont.monospacedDigitSystemFont(ofSize: 9, weight: .medium)
-        return ceil(("↑999K" as NSString).size(withAttributes: [.font: font]).width)
+        let samples = ["↑999B", "↑999K", "↑999M", "↑9.9M", "↑999G"]
+        return ceil(samples.map { ($0 as NSString).size(withAttributes: [.font: font]).width }.max() ?? 0)
     }()
 
     private func renderedImage() -> NSImage? {
