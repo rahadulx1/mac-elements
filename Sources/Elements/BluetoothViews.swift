@@ -87,7 +87,7 @@ private struct BatteryLabel: View {
             Text(text).monospacedDigit()
         }
         .font(.caption)
-        .foregroundStyle((level ?? 100) <= 20 ? Color.red : Color.secondary)
+        .foregroundStyle((level ?? 100) <= LowBatteryAlerts.shared.threshold ? Color.red : Color.secondary)
     }
 
     private var symbol: String {
@@ -105,6 +105,7 @@ private struct BatteryLabel: View {
 /// Main window: every paired device, with a switch for whether the menu bar panel shows it.
 struct BluetoothPage: View {
     @ObservedObject private var bt = BluetoothController.shared
+    @ObservedObject private var alerts = LowBatteryAlerts.shared
 
     var body: some View {
         Form {
@@ -124,6 +125,30 @@ struct BluetoothPage: View {
                         Button("Open Bluetooth Settings") { bt.openBluetoothSettings() }
                     }
                 }
+            }
+            Section {
+                Toggle("Notify when a device's battery is low",
+                       isOn: Binding(get: { alerts.enabled }, set: { alerts.setEnabled($0) }))
+                Picker("Alert at", selection: Binding(get: { alerts.threshold }, set: { alerts.setThreshold($0) })) {
+                    ForEach(LowBatteryAlerts.thresholds, id: \.self) { Text("\($0)%").tag($0) }
+                }
+                .disabled(!alerts.enabled)
+                if alerts.enabled && alerts.notificationsDenied {
+                    HStack {
+                        Text("Notifications are off for Elements.").foregroundStyle(.secondary)
+                        Spacer()
+                        Button("Open Settings") { alerts.openNotificationSettings() }
+                    }
+                }
+                HStack {
+                    Spacer()
+                    Button("Send test alert") { alerts.sendTest() }.disabled(!alerts.enabled)
+                }
+            } header: {
+                Text("Low battery alerts")
+            } footer: {
+                Text("Checks connected devices every 5 minutes, and alerts once per device until it is charged again.")
+                    .font(.caption).foregroundStyle(.secondary)
             }
             Section {
                 if bt.devices.isEmpty {

@@ -69,6 +69,11 @@ final class BluetoothController: ObservableObject {
         }
     }
 
+    /// The low-battery check's periodic read. Skipped while a view is watching: that poll already runs.
+    func refreshInBackground() {
+        if watchers == 0 { refresh() }
+    }
+
     func refresh() {
         // Assign only on change: every @Published assignment re-renders the whole panel.
         let denied = CBManager.authorization == .denied || CBManager.authorization == .restricted
@@ -95,6 +100,7 @@ final class BluetoothController: ObservableObject {
             return a.name.localizedCaseInsensitiveCompare(b.name) == .orderedAscending
         }
         if list != devices { devices = list }
+        LowBatteryAlerts.shared.check(list)
         refreshProfilerBatteryIfNeeded(missing: list.contains { $0.connected && $0.battery == nil })
     }
 

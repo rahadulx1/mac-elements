@@ -34,6 +34,7 @@ public enum SMC {
 
     public final class Reader {
         private var connection: io_connect_t = 0
+        private var infoCache: [UInt32: SMCKeyInfo] = [:]
 
         public init?() {
             let service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("AppleSMC"))
@@ -53,18 +54,27 @@ public enum SMC {
 
         /// Value of a numeric SMC key ("PSTR", "Tp01", ...), or nil when the key is missing or not numeric.
         public func value(_ key: String) -> Double? {
-            var info = SMCParam()
-            info.key = SMC.fourCC(key)
-            info.data8 = 9 // read key info
-            guard let meta = call(&info) else { return nil }
+            let code = SMC.fourCC(key)
+            // A key's size and type never change: look them up once, so each later read is one call, not two.
+            let keyInfo: SMCKeyInfo
+            if let cached = infoCache[code] {
+                keyInfo = cached
+            } else {
+                var info = SMCParam()
+                info.key = code
+                info.data8 = 9 // read key info
+                guard let meta = call(&info) else { return nil }
+                keyInfo = meta.keyInfo
+                infoCache[code] = keyInfo
+            }
             var read = SMCParam()
-            read.key = SMC.fourCC(key)
-            read.keyInfo.dataSize = meta.keyInfo.dataSize
+            read.key = code
+            read.keyInfo.dataSize = keyInfo.dataSize
             read.data8 = 5 // read bytes
             guard let out = call(&read) else { return nil }
-            let t = meta.keyInfo.dataType
+            let t = keyInfo.dataType
             let type = String(decoding: [UInt8(t >> 24), UInt8((t >> 16) & 255), UInt8((t >> 8) & 255), UInt8(t & 255)], as: UTF8.self)
-            let bytes = withUnsafeBytes(of: out.bytes) { Array($0.prefix(Int(meta.keyInfo.dataSize))) }
+            let bytes = withUnsafeBytes(of: out.bytes) { Array($0.prefix(Int(keyInfo.dataSize))) }
             return SMC.decode(type: type, bytes: bytes)
         }
     }

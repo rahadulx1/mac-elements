@@ -17,24 +17,32 @@ public final class SystemSampler {
 
     public init() {}
 
-    public func sample() -> SystemSnapshot {
+    /// Reads only `metrics` (all by default); the others stay nil. A metric that was skipped starts a fresh
+    /// baseline when it is read again.
+    public func sample(_ metrics: Set<Metric> = Set(Metric.allCases)) -> SystemSnapshot {
         var s = SystemSnapshot()
-        if let now = Self.cpuTicks() {
+        if metrics.contains(.cpu), let now = Self.cpuTicks() {
             if let prev = previousTicks { s.cpuPercent = cpuPercent(from: prev, to: now) }
             previousTicks = now
         }
-        if let used = Self.memoryUsed() {
+        if !metrics.contains(.cpu) { previousTicks = nil }
+        if metrics.contains(.memory), let used = Self.memoryUsed() {
             s.memoryUsedBytes = used
             s.memoryTotalBytes = ProcessInfo.processInfo.physicalMemory
         }
         if let smc {
-            if availableTemperatureKeys == nil {
-                availableTemperatureKeys = Self.temperatureKeys.filter { smc.value($0) != nil }
+            if metrics.contains(.temperature) {
+                if availableTemperatureKeys == nil {
+                    availableTemperatureKeys = Self.temperatureKeys.filter { smc.value($0) != nil }
+                }
+                s.temperatureC = averageTemperature((availableTemperatureKeys ?? []).compactMap { smc.value($0) })
             }
-            s.temperatureC = averageTemperature((availableTemperatureKeys ?? []).compactMap { smc.value($0) })
-            if let w = smc.value("PSTR"), w >= 0 { s.powerWatts = w }
+            if metrics.contains(.power), let w = smc.value("PSTR"), w >= 0 { s.powerWatts = w }
         }
-        if let now = Self.netNow() {
+        if !metrics.contains(.network) {
+            previousNet = nil
+            lastRate = nil
+        } else if let now = Self.netNow() {
             if let prev = previousNet {
                 let secs = Double(now.at.uptimeNanoseconds &- prev.at.uptimeNanoseconds) / 1e9
                 if let r = networkRate(from: prev.counters, to: now.counters, seconds: secs) { lastRate = r }
@@ -43,6 +51,7 @@ public final class SystemSampler {
         }
         s.downloadBytesPerSec = lastRate?.down
         s.uploadBytesPerSec = lastRate?.up
+        guard metrics.contains(.storage) else { return s }
         refreshDiskIfDue()
         s.diskFreeBytes = lastDisk?.free
         s.diskTotalBytes = lastDisk?.total

@@ -13,6 +13,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         _ = LightingController.shared
         StatusItemController.shared.install()
+        LowBatteryAlerts.shared.start()
         if !UserDefaults.standard.bool(forKey: "didShowWindow") {
             UserDefaults.standard.set(true, forKey: "didShowWindow")
             WindowController.shared.show()

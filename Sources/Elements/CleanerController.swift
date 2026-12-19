@@ -26,8 +26,10 @@ final class CleanerController: ObservableObject {
     @Published private(set) var lastRunWasPreview = false
     /// Live progress while cleaning; nil otherwise.
     @Published private(set) var progress: CleanProgress?
-    /// Menu bar quick clean: Clean was clicked and a scan is running or done; the next click deletes.
-    @Published private(set) var quickArmed = false
+    /// Menu bar quick clean: Clean was clicked and its scan is running; the clean starts when it ends.
+    @Published private(set) var quickPending = false
+    /// The last quick clean's scan found nothing to delete.
+    @Published private(set) var quickFoundNothing = false
     /// Items whose app was open at Clean time; cleaned automatically once that app quits.
     @Published private(set) var waiting: [CleanItem] = []
     private var waitObserver: NSObjectProtocol?
@@ -44,20 +46,17 @@ final class CleanerController: ObservableObject {
 
     // MARK: - Menu bar quick clean
 
-    /// First click: scan everything (default selection). Second click, once the scan is done: clean.
+    /// One click: scan every category, then clean what's selected by default (the same safe default
+    /// selection the Cleaner page starts with) as soon as the scan ends.
     func quickClean() {
         guard !isScanning, !isCleaning else { return }
-        if quickArmed {
-            quickArmed = false
-            clean()
-        } else {
-            quickArmed = true
-            scan()
-        }
+        quickFoundNothing = false
+        quickPending = true
+        scan()
     }
 
     func cancelQuickClean() {
-        quickArmed = false
+        quickPending = false
         if isScanning { cancelScan() }
     }
 
@@ -126,10 +125,15 @@ final class CleanerController: ObservableObject {
         guard gen == generation else { return }
         pending = []
         phase = lastReport.map(Phase.done) ?? .idle
+        if quickPending {
+            quickPending = false
+            if selectedItems.isEmpty { quickFoundNothing = true } else { clean() }
+        }
     }
 
     func cancelScan() {
         guard isScanning else { return }
+        quickPending = false
         cancelFlag?.cancel()
         generation += 1
         pending = []

@@ -9,9 +9,17 @@ struct MenuBarPage: View {
     var body: some View {
         Form {
             Section {
-                ForEach(Metric.allCases, id: \.self) { m in
-                    Toggle(isOn: Binding(get: { stats.isSelected(m) }, set: { stats.setSelected(m, $0) })) {
-                        Label(m.title, systemImage: m.symbolName)
+                ForEach(Array(stats.order.enumerated()), id: \.element) { i, m in
+                    HStack(spacing: 10) {
+                        Image(systemName: m.symbolName).frame(width: 22).foregroundStyle(.secondary)
+                        Text(m.title).foregroundStyle(stats.isSelected(m) ? .primary : .secondary)
+                        Spacer()
+                        Button { stats.move(m, by: -1) } label: { Image(systemName: "chevron.up") }
+                            .buttonStyle(.borderless).disabled(i == 0).help("Move left in the menu bar")
+                        Button { stats.move(m, by: 1) } label: { Image(systemName: "chevron.down") }
+                            .buttonStyle(.borderless).disabled(i == stats.order.count - 1).help("Move right in the menu bar")
+                        Toggle("Show", isOn: Binding(get: { stats.isSelected(m) }, set: { stats.setSelected(m, $0) }))
+                            .toggleStyle(.switch).labelsHidden().help("Show in the menu bar")
                     }
                 }
                 Picker("Update every", selection: Binding(get: { stats.interval }, set: { stats.setInterval($0) })) {
@@ -22,7 +30,7 @@ struct MenuBarPage: View {
             } header: {
                 Text("Menu bar")
             } footer: {
-                Text("Slower updates use less energy. With nothing checked, the menu bar shows just the Elements icon.")
+                Text("Top to bottom here is left to right in the menu bar. Slower updates use less energy. With nothing on, the menu bar shows just the Elements icon.")
                     .font(.caption).foregroundStyle(.secondary)
             }
 

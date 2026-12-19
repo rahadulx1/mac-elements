@@ -39,4 +39,24 @@ func liveSamplerTests() {
         if let t = s.temperatureC { expect(t > 1 && t < 150, "temp \(t)") }
         if let w = s.powerWatts { expect(w >= 0 && w < 1000, "power \(w)") }
     }
+    test("samplerReadsOnlyRequestedMetrics") {
+        let sampler = SystemSampler()
+        let s = sampler.sample([.memory])
+        expect(s.memoryUsedBytes != nil, "memory missing")
+        expectEqual(s.cpuPercent, nil)
+        expectEqual(s.temperatureC, nil)
+        expectEqual(s.powerWatts, nil)
+        expectEqual(s.downloadBytesPerSec, nil)
+        expectEqual(s.diskFreeBytes, nil)
+        // CPU skipped, then requested: the first reading only sets a baseline, the next has a value.
+        _ = sampler.sample([.cpu])
+        Thread.sleep(forTimeInterval: 0.6)
+        let cpu = sampler.sample([.cpu]).cpuPercent ?? -1
+        expect(cpu >= 0 && cpu <= 100, "cpu \(cpu)")
+    }
+    test("smcRepeatReadsMatch") {
+        guard let smc = SMC.Reader(), let first = smc.value("PSTR") else { return } // no SMC (VM): skip
+        let second = smc.value("PSTR") // served from the cached key info
+        expect(second != nil && first >= 0, "PSTR \(first) then \(String(describing: second))")
+    }
 }

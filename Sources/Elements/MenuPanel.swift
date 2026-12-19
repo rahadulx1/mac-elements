@@ -91,7 +91,7 @@ private struct SystemSection: View {
     var body: some View {
         CollapsibleSection(section: .system, title: "System", summary: summary) {
             VStack(alignment: .leading, spacing: 6) {
-                ForEach(Metric.allCases, id: \.self) { m in
+                ForEach(stats.order, id: \.self) { m in
                     HStack {
                         Toggle(m.title, isOn: Binding(get: { stats.isSelected(m) }, set: { stats.setSelected(m, $0) }))
                             .toggleStyle(.checkbox)
@@ -122,7 +122,7 @@ private struct StartupSection: View {
     }
 }
 
-/// Menu bar quick clean: Clean → scan every category (default selection) → "Delete X" → clean, with progress.
+/// Menu bar quick clean: one click scans every category and cleans the default selection, with progress.
 private struct QuickCleanRow: View {
     @ObservedObject var c: CleanerController
 
@@ -131,9 +131,6 @@ private struct QuickCleanRow: View {
             HStack {
                 status.font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
                 Spacer()
-                if c.quickArmed && !c.isCleaning {
-                    Button("Cancel") { c.cancelQuickClean() }
-                }
                 button
             }
             if c.isCleaning, let p = c.progress {
@@ -145,25 +142,28 @@ private struct QuickCleanRow: View {
     @ViewBuilder private var button: some View {
         if c.isCleaning {
             ProgressView().controlSize(.small)
-        } else if c.quickArmed && !c.isScanning {
-            Button("Delete \(CleanerPage.format(c.selectedBytes))") { c.quickClean() }
-                .keyboardShortcut(.defaultAction)
-                .disabled(c.selectedItems.isEmpty)
+        } else if c.quickPending {
+            ProgressView().controlSize(.small)
+            Button("Cancel") { c.cancelQuickClean() }
         } else {
-            Button("Clean") { c.quickClean() }.disabled(c.isScanning)
+            Button("Clean") { c.quickClean() }
+                .disabled(c.isScanning)
+                .help("Find junk and delete it in one go (the Cleaner page's default selection)")
         }
     }
 
     @ViewBuilder private var status: some View {
-        if c.isScanning {
-            Text("Scanning for junk…")
-        } else if c.isCleaning, let p = c.progress {
+        if c.isCleaning, let p = c.progress {
             Text("Cleaning \(min(p.done + 1, p.total)) of \(p.total) · Freed \(CleanerPage.format(p.freedBytes))")
-        } else if c.quickArmed {
-            Text(c.selectedItems.isEmpty ? "Nothing to clean" : "\(c.selectedItems.count) items found")
+        } else if c.quickPending {
+            Text("Finding junk…")
+        } else if c.quickFoundNothing {
+            Text("No junk found")
         } else if let r = c.lastReport, !c.lastRunWasPreview {
             Text("Freed \(CleanerPage.format(r.freedBytes))"
                  + (c.waiting.isEmpty ? "" : " · waiting for \(c.waitingGroups.map(\.name).joined(separator: ", "))"))
+        } else if c.isScanning {
+            Text("Scanning for junk…")
         } else {
             Text("Junk cleaner")
         }

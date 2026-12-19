@@ -75,7 +75,9 @@ enum PanelDensity: String, CaseIterable, Identifiable {
 @MainActor
 final class PanelSettings: ObservableObject {
     static let shared = PanelSettings()
-    static let defaultOrder: [PanelSection] = [.controls, .system, .cleaner, .bluetooth, .startup]
+    static let defaultOrder: [PanelSection] = [.bluetooth, .system, .cleaner, .controls, .startup]
+    /// Bumped when `defaultOrder` changes, so a saved order from before is replaced once.
+    private static let orderVersion = 2
 
     @Published private(set) var order: [PanelSection]
     @Published private(set) var hidden: Set<PanelSection>
@@ -88,10 +90,15 @@ final class PanelSettings: ObservableObject {
         static let order = "panel.order", hidden = "panel.hidden", collapsed = "panel.collapsed"
         static let glass = "panel.glass", accent = "panel.accent", density = "panel.density"
         static let legacyBluetoothExpanded = "bluetooth.expanded"
+        static let orderVersion = "panel.orderVersion"
     }
     private let defaults = UserDefaults.standard
 
     private init() {
+        if defaults.integer(forKey: Keys.orderVersion) < Self.orderVersion {
+            defaults.removeObject(forKey: Keys.order)
+            defaults.set(Self.orderVersion, forKey: Keys.orderVersion)
+        }
         order = Self.normalized((defaults.stringArray(forKey: Keys.order) ?? []).compactMap(PanelSection.init))
         hidden = Set((defaults.stringArray(forKey: Keys.hidden) ?? []).compactMap(PanelSection.init))
         if let saved = defaults.stringArray(forKey: Keys.collapsed) {
