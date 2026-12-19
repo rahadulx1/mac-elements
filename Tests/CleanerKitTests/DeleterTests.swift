@@ -70,13 +70,13 @@ private let adminScriptPath: String = {
         .deletingLastPathComponent().appending(path: "Resources/clean-admin.sh").path
 }()
 
-/// Runs Resources/clean-admin.sh with stub RM/TMUTIL that only record their arguments.
+/// Runs Resources/clean-admin.sh with stub RM/TMUTIL/FIND that only record their arguments.
 /// Never as root: as root the script ignores the overrides and would use the real tools.
 private func runAdminScript(_ manifest: String, bashFlags: [String] = [], extraEnv: (URL) -> [String: String] = { _ in [:] })
-    -> (status: Int32, stderr: String, rm: String, tmutil: String, pwned: Bool)? {
+    -> (status: Int32, stderr: String, rm: String, tmutil: String, pwned: Bool, find: String, rmPath: String)? {
     guard getuid() != 0, geteuid() != 0 else { print("  skip: admin script tests never run as root"); return nil }
     let h = FakeHome(); defer { h.cleanup() }
-    let rmLog = h.base / "rm.log", tmLog = h.base / "tmutil.log"
+    let rmLog = h.base / "rm.log", tmLog = h.base / "tmutil.log", findLog = h.base / "find.log"
     func stub(_ name: String, _ log: URL) -> URL {
         let u = h.base / name
         let body = "#!/bin/bash\nfor a in \"$@\"; do printf '%s\\n' \"$a\"; done >> '\(log.path)'\n"
@@ -84,7 +84,7 @@ private func runAdminScript(_ manifest: String, bashFlags: [String] = [], extraE
         chmod(u.path, 0o755)
         return u
     }
-    let rm = stub("rm-stub", rmLog), tm = stub("tmutil-stub", tmLog)
+    let rm = stub("rm-stub", rmLog), tm = stub("tmutil-stub", tmLog), find = stub("find-stub", findLog)
     let m = h.base / "manifest.txt"
     FileManager.default.createFile(atPath: m.path, contents: Data(manifest.utf8))
     let p = Process()
@@ -94,6 +94,7 @@ private func runAdminScript(_ manifest: String, bashFlags: [String] = [], extraE
     env.merge(extraEnv(h.base)) { _, new in new }
     env["RM"] = rm.path
     env["TMUTIL"] = tm.path
+    env["FIND"] = find.path
     p.environment = env
     let err = Pipe()
     p.standardError = err
@@ -104,7 +105,7 @@ private func runAdminScript(_ manifest: String, bashFlags: [String] = [], extraE
     p.waitUntilExit()
     let read = { (u: URL) in (try? String(contentsOf: u, encoding: .utf8)) ?? "" }
     return (p.terminationStatus, String(decoding: data, as: UTF8.self), read(rmLog), read(tmLog),
-            exists(h.base / "pwned"))
+            exists(h.base / "pwned"), read(findLog), rm.path)
 }
 
 func deleterTests() {
@@ -379,8 +380,22 @@ func deleterTests() {
         guard let r = runAdminScript("rm\t/Library/Caches/com.vendor.y\nrm\t/Library/Logs/x.log\nsnapshot\t2026-12-01-101010")
         else { return }
         expectEqual(r.status, 0)
-        expectEqual(r.rm, "-rf\n--\n/Library/Caches/com.vendor.y\n-rf\n--\n/Library/Logs/x.log\n")
+        expectEqual(r.rm, "-rfx\n--\n/Library/Caches/com.vendor.y\n-rfx\n--\n/Library/Logs/x.log\n")
+        expectEqual(r.find, "")
         expectEqual(r.tmutil, "deletelocalsnapshots\n2026-12-01-101010\n")
+        expectEqual(r.stderr, "")
+    }
+    test("adminScriptEmptiesRootOwnedFoldersInsteadOfRemovingThem") {
+        // A real root-owned folder one level below an admin prefix is emptied, never removed.
+        let dir = "/Library/Logs/DiagnosticReports"
+        var st = stat()
+        guard lstat(dir, &st) == 0, st.st_mode & S_IFMT == S_IFDIR, st.st_uid == 0 else {
+            print("  skip: \(dir) isn't a root-owned folder here"); return
+        }
+        guard let r = runAdminScript("rm\t\(dir)\nrm\t/Library/Caches/zz-no-such-dir-elements\n") else { return }
+        expectEqual(r.status, 0)
+        expectEqual(r.find, "-x\n\(dir)\n-mindepth\n1\n-maxdepth\n1\n-exec\n\(r.rmPath)\n-rfx\n--\n{}\n+\n")
+        expectEqual(r.rm, "-rfx\n--\n/Library/Caches/zz-no-such-dir-elements\n")
         expectEqual(r.stderr, "")
     }
     test("adminScriptIgnoresHostileEnvironmentUnderBashP") {

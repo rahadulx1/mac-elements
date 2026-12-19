@@ -11,13 +11,15 @@ PATH=/usr/bin:/bin:/usr/sbin:/sbin
 export PATH
 set -u
 
-# Test hooks: RM / TMUTIL may point at recording stubs, but never when running as root.
+# Test hooks: RM / TMUTIL / FIND may point at recording stubs, but never when running as root.
 if [ "$EUID" -eq 0 ]; then
     RM=/bin/rm
     TMUTIL=/usr/bin/tmutil
+    FIND=/usr/bin/find
 else
     RM=${RM:-/bin/rm}
     TMUTIL=${TMUTIL:-/usr/bin/tmutil}
+    FIND=${FIND:-/usr/bin/find}
 fi
 
 reject() { printf 'rejected: %s\t%s\n' "$1" "$2" >&2; }
@@ -83,6 +85,23 @@ check_rm() {
     return 0
 }
 
+# Removes a checked target without crossing mount points (rm -x / find -x). A real folder owned
+# by root or another system account (uid < 500) is emptied, not removed: the OS expects it to exist.
+remove() {
+    local p="$1" owner
+    if [ -d "$p" ] && [ ! -L "$p" ]; then
+        owner=$(/usr/bin/stat -f %u -- "$p" 2>/dev/null) || owner=""
+        case "$owner" in
+            ''|*[!0-9]*) owner=0 ;;
+        esac
+        if [ "$owner" -lt 500 ]; then
+            "$FIND" -x "$p" -mindepth 1 -maxdepth 1 -exec "$RM" -rfx -- {} +
+            return
+        fi
+    fi
+    "$RM" -rfx -- "$p"
+}
+
 manifest="${1:-}"
 if [ -z "$manifest" ] || [ ! -f "$manifest" ] || [ -L "$manifest" ]; then
     echo "clean-admin: no manifest" >&2
@@ -98,7 +117,7 @@ while IFS=$'\t' read -r verb arg || [ -n "${verb:-}" ]; do
     case "$verb" in
         rm)
             if check_rm "$arg"; then
-                "$RM" -rf -- "$arg"
+                remove "$arg"
             else
                 reject "$verb" "$arg"
             fi ;;
