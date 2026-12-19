@@ -13,6 +13,7 @@
     <key>LSMinimumSystemVersion</key><string>14.0</string>
     <key>LSUIElement</key><true/>
     <key>NSHighResolutionCapable</key><true/>
+    <key>NSBluetoothAlwaysUsageDescription</key><string>Elements lists your paired Bluetooth devices so you can connect, disconnect and see their battery from the menu bar.</string>
     <key>NSHumanReadableCopyright</key><string>Personal use</string>
 </dict>
 </plist>

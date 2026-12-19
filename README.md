@@ -5,6 +5,7 @@ One small macOS menu bar app that combines four things:
 - **Key remapping.** Makes any non-Apple keyboard behave like a Magic Keyboard (Win to Option, Alt to Command, F-keys to media keys, lock screen, Mission Control, Launchpad, screenshot). The rules are editable.
 - **Logitech G102 / G203 mouse.** RGB lighting without G HUB, plus button remaps. Middle, back and forward remaps work with any non-Apple mouse.
 - **Menu bar stats.** CPU, memory, temperature, power, internet speed and free storage, each shown with its own icon (internet speed uses its ↑ ↓ arrows instead).
+- **Bluetooth.** A collapsible Bluetooth list in the menu bar panel: click a device to connect or disconnect it, with its battery level. You pick which devices it shows.
 - **Junk cleaner.** Finds caches, logs and other files that apps rebuild on their own, and removes the ones you pick. It never asks for a password and never touches system files.
 
 <p align="center">
@@ -24,6 +25,7 @@ It's native Swift with no dependencies. The universal app is about 4 MB, needs m
 4. Open **System Settings, Privacy & Security** and turn on **Elements** under:
    - **Accessibility**: needed for key shortcuts, Eject, screen lock and mouse-button remaps.
    - **Input Monitoring**: needed to talk to the G102 / G203 for lighting. After turning it on, click **Relaunch** in the app.
+   - **Bluetooth**: asked the first time the Bluetooth list opens; needed to list and connect your devices.
    - **Full Disk Access** (optional): lets the Cleaner reach Mail, Safari and app container caches, and list the Trash.
 5. Click the keyboard icon in the menu bar. Turn on **Launch at login** if you want it to start with your Mac.
 
@@ -45,11 +47,14 @@ Stats are only sampled while something is ticked or the panel is open (about eve
 
 Internet speed is the traffic your Mac is using right now (download and upload), not a speed test. It sends nothing. Free storage is the space left on the main disk, as Finder shows it, and is refreshed every 30 seconds.
 
-**Open Elements…** opens the window with five pages:
+**Bluetooth** in the panel is collapsed until you click it. It lists the devices you switched on in the Bluetooth page, connected ones first, each with its battery when the device reports one (Magic Mouse, Keyboard and Trackpad instantly; AirPods and other headphones within a minute). Click a device to connect or disconnect it. On macOS 26 and later the panel uses the Liquid Glass material.
+
+**Open Elements…** opens the window with six pages:
 
 - **Keyboard**: a table of rules (key to action). Click a key to change it by pressing the new one, pick an action (lock screen, Mission Control, Launchpad, media keys, a shortcut, another key, or nothing), and choose whether the rule applies to PC keyboards, Apple keyboards or both. **Reset to defaults** restores the layout below.
 - **Mouse**: remap the middle, back and forward buttons (any non-Apple mouse) and the DPI button (G102 / G203 only).
 - **Lighting**: Solid, Breathe, Cycle, Wave, Zones, Off, speed, brightness and presets, for the G102 / G203.
+- **Bluetooth**: every paired device with Connect/Disconnect, its battery, and a switch for showing it in the menu bar panel.
 - **Cleaner**: scan for junk, tick what to remove, and clean. See below.
 - **General**: launch at login and permission status.
 

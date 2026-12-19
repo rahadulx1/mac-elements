@@ -7,6 +7,7 @@ struct MenuPanel: View {
     @ObservedObject private var login = LaunchAtLogin.shared
     @ObservedObject private var stats = StatsController.shared
     @ObservedObject private var cleaner = CleanerController.shared
+    @ObservedObject private var bluetooth = BluetoothController.shared
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -27,6 +28,8 @@ struct MenuPanel: View {
             Text("Checked items show in the menu bar with their icon.").font(.caption2).foregroundStyle(.secondary)
             QuickCleanRow(c: cleaner)
             Divider()
+            BluetoothPanelSection(bt: bluetooth)
+            Divider()
             Toggle("Launch at login", isOn: $login.isEnabled)
             HStack {
                 Button("Open Elements…") { WindowController.shared.show() }
@@ -36,6 +39,7 @@ struct MenuPanel: View {
         }
         .padding(14)
         .frame(width: 310)
+        .panelGlass()
         .onAppear { stats.setPanelVisible(true) }
         .onDisappear { stats.setPanelVisible(false) }
     }

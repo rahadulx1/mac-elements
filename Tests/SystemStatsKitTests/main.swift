@@ -4,6 +4,7 @@ formatTests()
 mathTests()
 networkTests()
 smcTests()
+bluetoothBatteryTests()
 liveSamplerTests()
 
 if failures > 0 {
