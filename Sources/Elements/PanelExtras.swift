@@ -48,11 +48,17 @@ struct Sparkline: View {
 /// System section extras: graphs, the MacBook battery, and the busiest apps with Quit.
 struct SystemExtras: View {
     @ObservedObject var stats: StatsController
-    @ObservedObject private var top = TopApps.shared
-    @StateObject private var sortByMemory = Local(false)
+    @ObservedObject private var layout = PanelSettings.shared
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
+            if layout.isShown(.graphs) { graphs }
+            if layout.isShown(.macBattery), let b = stats.macBattery { battery(b) }
+            if layout.isShown(.topApps) { TopAppsList() }
+        }
+    }
+
+    private var graphs: some View {
             HStack(spacing: 8) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("CPU").font(.caption2).foregroundStyle(.secondary)
@@ -63,7 +69,9 @@ struct SystemExtras: View {
                     Sparkline(values: stats.netHistory.map(\.down), color: .green)
                 }
             }
-            if let b = stats.macBattery {
+    }
+
+    @ViewBuilder private func battery(_ b: MacBattery) -> some View {
                 HStack {
                     Label("Battery", systemImage: b.charging ? "battery.100.bolt" : "battery.75")
                     Spacer()
@@ -73,7 +81,16 @@ struct SystemExtras: View {
                     Text([b.health.map { "Health \($0)%" }, b.cycles.map { "\($0) cycles" }].compactMap { $0 }.joined(separator: " · "))
                         .font(.caption2).foregroundStyle(.secondary)
                 }
-            }
+    }
+}
+
+/// The busiest apps; sampling runs only while this list is on screen.
+private struct TopAppsList: View {
+    @ObservedObject private var top = TopApps.shared
+    @StateObject private var sortByMemory = Local(false)
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Text("Top apps").font(.caption).foregroundStyle(.secondary)
                 Spacer()
@@ -123,10 +140,24 @@ struct UtilitiesSection: View {
     @ObservedObject private var awake = KeepAwake.shared
     @ObservedObject private var icons = DesktopIcons.shared
     @ObservedObject private var clip = ClipboardHistory.shared
+    @ObservedObject private var layout = PanelSettings.shared
 
     var body: some View {
         CollapsibleSection(section: .utilities, title: "Utilities", summary: awake.isOn ? "Awake" : "") {
             VStack(alignment: .leading, spacing: 8) {
+                if layout.isShown(.keepAwake) { keepAwake }
+                if layout.isShown(.desktopIcons) {
+                    Toggle(isOn: Binding(get: { icons.hidden }, set: { icons.setHidden($0) })) {
+                        Label("Hide desktop icons", systemImage: "eye.slash")
+                    }
+                    .toggleStyle(.switch)
+                }
+                if layout.isShown(.clipboard) { clipboard }
+            }
+        }
+    }
+
+    private var keepAwake: some View {
                 HStack {
                     Label("Keep awake", systemImage: awake.isOn ? "cup.and.saucer.fill" : "cup.and.saucer")
                     Spacer()
@@ -141,10 +172,9 @@ struct UtilitiesSection: View {
                     }
                     .menuStyle(.borderlessButton).fixedSize()
                 }
-                Toggle(isOn: Binding(get: { icons.hidden }, set: { icons.setHidden($0) })) {
-                    Label("Hide desktop icons", systemImage: "eye.slash")
-                }
-                .toggleStyle(.switch)
+    }
+
+    @ViewBuilder private var clipboard: some View {
                 Toggle(isOn: Binding(get: { clip.enabled }, set: { clip.setEnabled($0) })) {
                     Label("Clipboard history", systemImage: "doc.on.clipboard")
                 }
@@ -158,11 +188,15 @@ struct UtilitiesSection: View {
                                 ClipRow(text: text)
                             }
                         }
-                        Button("Clear history") { clip.clear() }.font(.caption).buttonStyle(.link)
+                        HStack {
+                            Button("Clear history") { clip.clear() }.font(.caption).buttonStyle(.link)
+                            Spacer()
+                            if let s = HotKeys.shared.shortcuts[.pasteHistory] {
+                                Text("\(s.title) to paste older items").font(.caption2).foregroundStyle(.secondary)
+                            }
+                        }
                     }
                 }
-            }
-        }
     }
 }
 

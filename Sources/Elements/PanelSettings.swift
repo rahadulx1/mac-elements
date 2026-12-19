@@ -31,6 +31,30 @@ enum PanelSection: String, CaseIterable, Identifiable {
     var collapsible: Bool { self == .system || self == .bluetooth || self == .utilities }
 }
 
+/// A part inside a panel section that can be switched off on its own. Hidden parts do no work at all.
+enum PanelPart: String, CaseIterable, Identifiable {
+    case statList, graphs, macBattery, topApps, keepAwake, desktopIcons, clipboard
+    var id: String { rawValue }
+    var section: PanelSection {
+        switch self {
+        case .statList, .graphs, .macBattery, .topApps: return .system
+        case .keepAwake, .desktopIcons, .clipboard: return .utilities
+        }
+    }
+    var title: String {
+        switch self {
+        case .statList: return "Stats list"
+        case .graphs: return "Graphs"
+        case .macBattery: return "Mac battery"
+        case .topApps: return "Top apps"
+        case .keepAwake: return "Keep awake"
+        case .desktopIcons: return "Hide desktop icons"
+        case .clipboard: return "Clipboard history"
+        }
+    }
+    static func parts(of s: PanelSection) -> [PanelPart] { allCases.filter { $0.section == s } }
+}
+
 enum PanelGlass: String, CaseIterable, Identifiable {
     case regular, clear, tinted, frosted
     var id: String { rawValue }
@@ -84,12 +108,13 @@ final class PanelSettings: ObservableObject {
     @Published private(set) var order: [PanelSection]
     @Published private(set) var hidden: Set<PanelSection>
     @Published private(set) var collapsed: Set<PanelSection>
+    @Published private(set) var hiddenParts: Set<PanelPart>
     @Published var glass: PanelGlass { didSet { defaults.set(glass.rawValue, forKey: Keys.glass) } }
     @Published var accent: PanelAccent { didSet { defaults.set(accent.rawValue, forKey: Keys.accent) } }
     @Published var density: PanelDensity { didSet { defaults.set(density.rawValue, forKey: Keys.density) } }
 
     private enum Keys {
-        static let order = "panel.order", hidden = "panel.hidden", collapsed = "panel.collapsed"
+        static let order = "panel.order", hidden = "panel.hidden", collapsed = "panel.collapsed", hiddenParts = "panel.hiddenParts"
         static let glass = "panel.glass", accent = "panel.accent", density = "panel.density"
         static let legacyBluetoothExpanded = "bluetooth.expanded"
         static let orderVersion = "panel.orderVersion"
@@ -103,6 +128,7 @@ final class PanelSettings: ObservableObject {
         }
         order = Self.normalized((defaults.stringArray(forKey: Keys.order) ?? []).compactMap(PanelSection.init))
         hidden = Set((defaults.stringArray(forKey: Keys.hidden) ?? []).compactMap(PanelSection.init))
+        hiddenParts = Set((defaults.stringArray(forKey: Keys.hiddenParts) ?? []).compactMap(PanelPart.init))
         if let saved = defaults.stringArray(forKey: Keys.collapsed) {
             collapsed = Set(saved.compactMap(PanelSection.init))
         } else {
@@ -135,6 +161,12 @@ final class PanelSettings: ObservableObject {
         defaults.set(hidden.map(\.rawValue).sorted(), forKey: Keys.hidden)
     }
 
+    func isShown(_ p: PanelPart) -> Bool { !hiddenParts.contains(p) }
+    func setShown(_ p: PanelPart, _ on: Bool) {
+        if on { hiddenParts.remove(p) } else { hiddenParts.insert(p) }
+        defaults.set(hiddenParts.map(\.rawValue).sorted(), forKey: Keys.hiddenParts)
+    }
+
     func isExpanded(_ s: PanelSection) -> Bool { !collapsed.contains(s) }
     func setExpanded(_ s: PanelSection, _ on: Bool) {
         if on { collapsed.remove(s) } else { collapsed.insert(s) }
@@ -153,11 +185,12 @@ final class PanelSettings: ObservableObject {
     func resetLayout() {
         order = Self.defaultOrder
         hidden = []
+        hiddenParts = []
         collapsed = [.bluetooth]
         glass = .regular
         accent = .system
         density = .standard
-        for k in [Keys.order, Keys.hidden, Keys.collapsed] { defaults.removeObject(forKey: k) }
+        for k in [Keys.order, Keys.hidden, Keys.collapsed, Keys.hiddenParts] { defaults.removeObject(forKey: k) }
         defaults.set(false, forKey: Keys.legacyBluetoothExpanded)
     }
 }

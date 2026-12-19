@@ -104,7 +104,24 @@ final class StatsController: ObservableObject {
 
     /// What a reading must include: the menu bar's metrics and the alerts', or everything while the panel is open.
     private var needed: Set<Metric> {
-        panelVisible ? Set(Metric.allCases) : selected.union(SystemAlerts.shared.metrics).union(lightingNeedsCPU ? [.cpu] : [])
+        selected.union(SystemAlerts.shared.metrics).union(lightingNeedsCPU ? [.cpu] : []).union(panelVisible ? panelMetrics : [])
+    }
+
+    /// What the open panel shows: the folded header needs CPU and memory; the list needs everything;
+    /// the graphs need CPU and network.
+    private var panelMetrics: Set<Metric> {
+        let layout = PanelSettings.shared
+        guard layout.isExpanded(.system) else { return [.cpu, .memory] }
+        var m: Set<Metric> = layout.isShown(.statList) ? Set(Metric.allCases) : []
+        if layout.isShown(.graphs) { m.formUnion([.cpu, .network]) }
+        return m
+    }
+
+    /// The panel's System section folded, unfolded or changed its parts.
+    func panelLayoutChanged() {
+        guard panelVisible else { return }
+        updateTimer()
+        publish()
     }
     private var lightingNeedsCPU: Bool { LightingController.shared.showCPULoad }
 
@@ -127,7 +144,7 @@ final class StatsController: ObservableObject {
     }
 
     private func updateTimer() {
-        let running = !needed.isEmpty && !paused
+        let running = (!needed.isEmpty || panelVisible) && !paused
         // Only alerts listening: a slow 30 s reading is plenty for minutes-long conditions.
         let seconds = (!selected.isEmpty || panelVisible || lightingNeedsCPU) ? interval : 30
         if let t = timer, !running || seconds != timerInterval {
@@ -165,7 +182,8 @@ final class StatsController: ObservableObject {
         }
         if items != labelItems { labelItems = items }
         guard panelVisible else { return }
-        let battery = MacBattery.read()
+        let layout = PanelSettings.shared
+        let battery = layout.isExpanded(.system) && layout.isShown(.macBattery) ? MacBattery.read() : nil
         if battery != macBattery { macBattery = battery }
         let values = Dictionary(uniqueKeysWithValues: Metric.allCases.map { ($0, StatsFormat.value($0, snapshot)) })
         if values != panelValues { panelValues = values }

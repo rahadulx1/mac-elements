@@ -9,6 +9,7 @@ struct GeneralPage: View {
     @ObservedObject private var alerts = SystemAlerts.shared
     @ObservedObject private var updates = UpdateChecker.shared
     @ObservedObject private var notifier = Notifier.shared
+    @ObservedObject private var clip = ClipboardHistory.shared
     @StateObject private var capture = KeyCapture()
     @StateObject private var recording = Local<HotKeys.Action?>(nil)
 
@@ -44,6 +45,23 @@ struct GeneralPage: View {
                 }
             } header: {
                 Text("Shortcuts")
+            }
+            Section {
+                Toggle("Keep a history of copied text", isOn: Binding(get: { clip.enabled }, set: { clip.setEnabled($0) }))
+                Picker("Forget items after", selection: Binding(get: { clip.forgetAfter ?? 0 }, set: { clip.setForgetAfter($0 == 0 ? nil : $0) })) {
+                    ForEach(ClipboardHistory.forgetOptions, id: \.title) { Text($0.title).tag($0.minutes ?? 0) }
+                }
+                .disabled(!clip.enabled)
+                HStack {
+                    Text("\(clip.items.count) item(s) kept").foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Clear now") { clip.clear() }.disabled(clip.items.isEmpty)
+                }
+            } header: {
+                Text("Clipboard history")
+            } footer: {
+                Text("Kept in memory only, never saved to disk; items from password managers are skipped. Hold \(hotkeys.shortcuts[.pasteHistory]?.title ?? "the paste shortcut") and press V again to go to older items, release to paste. While the history is on, ⌥V no longer types √ (change the shortcut above if you need it).")
+                    .font(.caption).foregroundStyle(.secondary)
             }
             Section {
                 Toggle("Your Mac stays above 90% CPU for 3 minutes", isOn: Binding(get: { alerts.cpuAlert }, set: { alerts.setCPU($0) }))

@@ -8,12 +8,21 @@ final class HotKeys: ObservableObject {
     static let shared = HotKeys()
 
     enum Action: String, CaseIterable, Identifiable {
-        case openPanel, toggleRemap
+        case openPanel, toggleRemap, pasteHistory
         var id: String { rawValue }
-        var title: String { self == .openPanel ? "Open the menu bar panel" : "Turn keyboard remapping on or off" }
+        var title: String {
+            switch self {
+            case .openPanel: return "Open the menu bar panel"
+            case .toggleRemap: return "Turn keyboard remapping on or off"
+            case .pasteHistory: return "Paste from clipboard history"
+            }
+        }
         var defaultShortcut: Shortcut {
-            self == .openPanel ? Shortcut(keyCode: UInt16(kVK_ANSI_E), modifiers: [.control, .option, .command])
-                               : Shortcut(keyCode: UInt16(kVK_ANSI_K), modifiers: [.control, .option, .command])
+            switch self {
+            case .openPanel: return Shortcut(keyCode: UInt16(kVK_ANSI_E), modifiers: [.control, .option, .command])
+            case .toggleRemap: return Shortcut(keyCode: UInt16(kVK_ANSI_K), modifiers: [.control, .option, .command])
+            case .pasteHistory: return Shortcut(keyCode: UInt16(kVK_ANSI_V), modifiers: [.option])
+            }
         }
     }
 
@@ -56,8 +65,13 @@ final class HotKeys: ObservableObject {
             var id = EventHotKeyID()
             GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID), nil,
                               MemoryLayout<EventHotKeyID>.size, nil, &id)
-            let action = Action.allCases[Int(id.id)]
-            DispatchQueue.main.async { MainActor.assumeIsolated { HotKeys.shared.perform(action) } }
+            let raw = Int(id.id)
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    if raw < Action.allCases.count { HotKeys.shared.perform(Action.allCases[raw]) }
+                    else { HotKeys.shared.temporaryHandlers[raw]?() }
+                }
+            }
             return noErr
         }, 1, &spec, nil, &handler)
         Action.allCases.forEach(register)
@@ -69,9 +83,35 @@ final class HotKeys: ObservableObject {
         register(a)
     }
 
+    /// Re-registers an action after something it depends on changed (clipboard history on/off).
+    func refresh(_ a: Action) { register(a) }
+
+    // MARK: - Temporary keys (only while the clipboard picker is open)
+
+    private var temporaryRefs: [Int: EventHotKeyRef] = [:]
+    fileprivate var temporaryHandlers: [Int: () -> Void] = [:]
+
+    /// Registers `keyCode`+`modifiers` until `removeTemporary()`; ids start at 100.
+    func addTemporary(_ id: Int, keyCode: Int, modifiers: Modifiers, _ action: @escaping () -> Void) {
+        var ref: EventHotKeyRef?
+        let s = Shortcut(keyCode: UInt16(keyCode), modifiers: modifiers)
+        guard handler != nil, RegisterEventHotKey(UInt32(keyCode), s.carbonModifiers, EventHotKeyID(signature: OSType(0x454C_4D54), id: UInt32(id)),
+                                                  GetApplicationEventTarget(), 0, &ref) == noErr, let ref else { return }
+        temporaryRefs[id] = ref
+        temporaryHandlers[id] = action
+    }
+
+    func removeTemporary() {
+        temporaryRefs.values.forEach { UnregisterEventHotKey($0) }
+        temporaryRefs = [:]
+        temporaryHandlers = [:]
+    }
+
     private func register(_ a: Action) {
         if let ref = refs.removeValue(forKey: a) { UnregisterEventHotKey(ref) }
         failed.remove(a)
+        // ⌥V would otherwise stop typing "√" even with the clipboard history off.
+        if a == .pasteHistory && !ClipboardHistory.shared.enabled { return }
         guard handler != nil, let s = shortcuts[a] else { return }
         var ref: EventHotKeyRef?
         let id = EventHotKeyID(signature: OSType(0x454C_4D54), id: UInt32(Action.allCases.firstIndex(of: a)!)) // "ELMT"
@@ -86,6 +126,8 @@ final class HotKeys: ObservableObject {
         switch a {
         case .openPanel:
             StatusItemController.shared.togglePanel()
+        case .pasteHistory:
+            ClipboardPicker.shared.pressed()
         case .toggleRemap:
             let on = !KeyEngine.shared.enabled
             KeyEngine.shared.setEnabled(on)

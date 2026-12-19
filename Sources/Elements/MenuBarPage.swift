@@ -53,11 +53,22 @@ struct MenuBarPage: View {
                         Toggle("Show", isOn: Binding(get: { layout.isShown(s) }, set: { layout.setShown(s, $0) }))
                             .toggleStyle(.switch).labelsHidden().help("Show in the panel")
                     }
+                    let parts = PanelPart.parts(of: s)
+                    if !parts.isEmpty && layout.isShown(s) {
+                        HStack(spacing: 14) {
+                            ForEach(parts) { p in
+                                Toggle(p.title, isOn: Binding(get: { layout.isShown(p) }, set: { layout.setShown(p, $0) }))
+                                    .toggleStyle(.checkbox)
+                            }
+                        }
+                        .font(.caption)
+                        .padding(.leading, 32)
+                    }
                 }
             } header: {
                 Text("Panel sections")
             } footer: {
-                Text("Switch sections on or off and put them in your order. Open and Quit are always at the bottom.")
+                Text("Switch sections, and the parts inside them, on or off, and put them in your order. A part that is off does no work at all: no readings, no timers. Open and Quit are always at the bottom.")
                     .font(.caption).foregroundStyle(.secondary)
             }
 

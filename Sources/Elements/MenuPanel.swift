@@ -89,25 +89,32 @@ private struct ControlsSection: View {
 
 private struct SystemSection: View {
     @ObservedObject private var stats = StatsController.shared
+    @ObservedObject private var layout = PanelSettings.shared
 
     var body: some View {
         CollapsibleSection(section: .system, title: "System", summary: summary) {
             VStack(alignment: .leading, spacing: 6) {
-                ForEach(stats.order, id: \.self) { m in
-                    HStack {
-                        Toggle(m.title, isOn: Binding(get: { stats.isSelected(m) }, set: { stats.setSelected(m, $0) }))
-                            .toggleStyle(.checkbox)
-                        Spacer()
-                        Text(stats.panelValues[m] ?? "–").monospacedDigit().foregroundStyle(.secondary)
+                if layout.isShown(.statList) {
+                    ForEach(stats.order, id: \.self) { m in
+                        HStack {
+                            Toggle(m.title, isOn: Binding(get: { stats.isSelected(m) }, set: { stats.setSelected(m, $0) }))
+                                .toggleStyle(.checkbox)
+                            Spacer()
+                            Text(stats.panelValues[m] ?? "–").monospacedDigit().foregroundStyle(.secondary)
+                        }
                     }
+                    Text("Checked items show in the menu bar with their icon.").font(.caption2).foregroundStyle(.secondary)
                 }
-                Text("Checked items show in the menu bar with their icon.").font(.caption2).foregroundStyle(.secondary)
-                Divider()
+                if layout.isShown(.statList) && (layout.isShown(.graphs) || layout.isShown(.macBattery) || layout.isShown(.topApps)) {
+                    Divider()
+                }
                 SystemExtras(stats: stats)
             }
         }
         .onAppear { stats.setPanelVisible(true) }
         .onDisappear { stats.setPanelVisible(false) }
+        // Folding or hiding parts changes what needs reading.
+        .onReceive(layout.objectWillChange) { _ in DispatchQueue.main.async { stats.panelLayoutChanged() } }
     }
 
     /// Shown while folded: CPU and memory at a glance.
