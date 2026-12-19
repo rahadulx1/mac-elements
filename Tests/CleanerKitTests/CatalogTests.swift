@@ -76,6 +76,74 @@ func catalogTests() {
         expect(!got.contains(p(h.tmp/"new")))
         expect(!got.contains(p(h.tmp)))
     }
+    test("tmpSkipsDotAppleAndRunningProcessNames") {
+        let h = FakeHome(); defer { h.cleanup() }
+        let now = Date(), old = now.addingTimeInterval(-10 * 86400)
+        for n in [".X11-unix-ish", "com.apple.launchd.abc", "Com.Apple.foo", "node", "keep-me"] {
+            setMTime(h.file("\(n)/x", bytes: 10, in: h.tmp), old)
+            setMTime(h.tmp/n, old)
+        }
+        let c = ScanContext(env: h.env, hasFullDiskAccess: true, running: RunningSet(processNames: ["Node"]),
+                            runner: h.runner, now: now)
+        let got = pathSet(Catalog.items(.userCaches, c)).filter { $0.hasPrefix(p(h.tmp)) }
+        expectEqual(got, [p(h.tmp/"keep-me")])
+    }
+    test("tmpSkipsSocketsAndFifos") {
+        // Short temp dir: a socket path must fit in sun_path (104 bytes).
+        let short = URL(fileURLWithPath: "/private/tmp/ck-\(getpid())")
+        try? FileManager.default.createDirectory(at: short, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: short) }
+        let h = FakeHome(); defer { h.cleanup() }
+        var env = h.env; env.tmp = short
+        let now = Date(), old = now.addingTimeInterval(-10 * 86400)
+        expectEqual(mkfifo((short/"fifo").path, 0o600), 0)
+        let fd = socket(AF_UNIX, SOCK_STREAM, 0)
+        defer { close(fd) }
+        var addr = sockaddr_un(); addr.sun_family = sa_family_t(AF_UNIX)
+        let sockPath = (short/"sock").path
+        withUnsafeMutableBytes(of: &addr.sun_path) { buf in
+            for (i, b) in sockPath.utf8.enumerated() where i < buf.count - 1 { buf[i] = b }
+        }
+        let bound = withUnsafePointer(to: &addr) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) }
+        }
+        expectEqual(bound, 0)
+        FileManager.default.createFile(atPath: (short/"plain").path, contents: Data(count: 10))
+        for n in ["fifo", "sock", "plain"] { setMTime(short/n, old) }
+        let c = ScanContext(env: env, hasFullDiskAccess: true, runner: h.runner, now: now)
+        let got = pathSet(Catalog.items(.userCaches, c)).filter { $0.hasPrefix(p(short)) }
+        expectEqual(got, [p(short/"plain")])
+    }
+    test("tmpDirAgedByNewestEntryInside") {
+        let h = FakeHome(); defer { h.cleanup() }
+        let now = Date(), old = now.addingTimeInterval(-10 * 86400)
+        // live/: old folder, but a file deep inside changed just now.
+        let deep = h.file("live/a/b/c/new.txt", bytes: 10, in: h.tmp)
+        for rel in ["live/a/b/c", "live/a/b", "live/a", "live"] { setMTime(h.tmp/rel, old) }
+        _ = deep
+        // stale/: everything old.
+        let f = h.file("stale/a/b/old.txt", bytes: 10, in: h.tmp)
+        setMTime(f, old)
+        for rel in ["stale/a/b", "stale/a", "stale"] { setMTime(h.tmp/rel, old) }
+        // A link inside pointing at something fresh isn't followed.
+        h.symlink("stale2/link", to: h.tmp/"live/a/b/c", in: h.tmp)
+        setMTimeNoFollow(h.tmp/"stale2/link", old)
+        setMTime(h.tmp/"stale2", old)
+        let got = pathSet(Catalog.items(.userCaches, ctx(h, now: now))).filter { $0.hasPrefix(p(h.tmp)) }
+        expectEqual(got, [p(h.tmp/"stale"), p(h.tmp/"stale2")])
+    }
+    test("tmpFileKeptWhileCompanionFilesAreFresh") {
+        let h = FakeHome(); defer { h.cleanup() }
+        let now = Date(), old = now.addingTimeInterval(-10 * 86400)
+        setMTime(h.file("x.db", bytes: 10, in: h.tmp), old)
+        h.file("x.db-wal", bytes: 10, in: h.tmp)                  // fresh
+        setMTime(h.file("y.db", bytes: 10, in: h.tmp), old)
+        setMTime(h.file("y.db-shm", bytes: 10, in: h.tmp), old)
+        h.file("z.db", bytes: 10, in: h.tmp)                      // fresh database…
+        setMTime(h.file("z.db-wal", bytes: 10, in: h.tmp), old)   // …keeps its old WAL
+        let got = pathSet(Catalog.items(.userCaches, ctx(h, now: now))).filter { $0.hasPrefix(p(h.tmp)) }
+        expectEqual(got, [p(h.tmp/"y.db"), p(h.tmp/"y.db-shm")])
+    }
     test("savedStateOnlySavedState") {
         let h = FakeHome(); defer { h.cleanup() }
         h.file("Library/Saved Application State/com.foo.savedState/x", bytes: 10)
@@ -421,6 +489,13 @@ private func pathSet(_ items: [CleanItem]) -> Set<String> { Set(items.flatMap { 
 
 private func setMTime(_ u: URL, _ d: Date) {
     try? FileManager.default.setAttributes([.modificationDate: d], ofItemAtPath: u.path)
+}
+
+/// Sets a symlink's own mtime (lutimes).
+private func setMTimeNoFollow(_ u: URL, _ d: Date) {
+    let t = d.timeIntervalSince1970
+    var tv = [timeval(tv_sec: Int(t), tv_usec: 0), timeval(tv_sec: Int(t), tv_usec: 0)]
+    _ = lutimes(u.path, &tv)
 }
 
 private func populateRich(_ h: FakeHome) {

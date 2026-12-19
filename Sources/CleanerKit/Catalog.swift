@@ -176,13 +176,62 @@ public enum Catalog {
         } else {
             b.addFullDiskAccessPlaceholder()
         }
-        let cutoff = b.ctx.now.addingTimeInterval(-3 * 86400)
-        for name in entries(b.ctx.env.tmp) {
-            let u = b.ctx.env.tmp / name
-            if let m = modificationDate(u), m < cutoff { b.add(u) }
-        }
+        tmpItems(&b)
         b.addChildren(of: b.home / "Library/Saved Application State") { $0.hasSuffix(".savedState") }
         electronCaches(&b)
+    }
+
+    /// `$TMPDIR` children untouched for 3 days. Live daemon state is left alone: dot names,
+    /// `com.apple*`, names of running processes, sockets and FIFOs. A folder is aged by the newest
+    /// entry anywhere inside it; a file is kept while a companion (`x.db` ↔ `x.db-wal`, either
+    /// name prefixing the other) is fresh.
+    private static func tmpItems(_ b: inout Builder) {
+        let tmp = b.ctx.env.tmp
+        let cutoff = b.ctx.now.addingTimeInterval(-3 * 86400)
+        let running = Set(b.ctx.running.processNames.map { $0.lowercased() })
+        let names = entries(tmp)
+        for name in names {
+            let n = name.lowercased()
+            if n.hasPrefix(".") || n.hasPrefix("com.apple") || running.contains(n) { continue }
+            let u = tmp / name
+            var st = stat()
+            guard lstat(u.path, &st) == 0 else { continue }
+            switch st.st_mode & S_IFMT {
+            case S_IFSOCK, S_IFIFO:
+                continue
+            case S_IFDIR:
+                var budget = tmpWalkBudget
+                guard let newest = newestModification(u, budget: &budget), newest < cutoff else { continue }
+            default:
+                guard mtime(st) < cutoff else { continue }
+                let freshCompanion = names.contains { other in
+                    other != name && (other.hasPrefix(name) || name.hasPrefix(other))
+                        && (modificationDate(tmp / other).map { $0 >= cutoff } ?? true)
+                }
+                if freshCompanion { continue }
+            }
+            b.add(u)
+        }
+    }
+
+    /// Entries looked at per `$TMPDIR` folder before it counts as too big to age (and is kept).
+    static let tmpWalkBudget = 20_000
+
+    /// Newest mtime of `url` and everything below it (lstat; symlinks never followed). nil when a
+    /// folder can't be read, the tree is deeper than 64 levels, or `budget` runs out.
+    static func newestModification(_ url: URL, budget: inout Int, depth: Int = 0) -> Date? {
+        budget -= 1
+        guard budget >= 0, depth <= 64 else { return nil }
+        var st = stat()
+        guard lstat(url.path, &st) == 0 else { return nil }
+        var newest = mtime(st)
+        guard st.st_mode & S_IFMT == S_IFDIR else { return newest }
+        guard let names = try? FileManager.default.contentsOfDirectory(atPath: url.path) else { return nil }
+        for name in names {
+            guard let m = newestModification(url / name, budget: &budget, depth: depth + 1) else { return nil }
+            newest = max(newest, m)
+        }
+        return newest
     }
 
     /// Who may clean `~/Library/Containers/<name>/Data/Library/Caches`. Apple containers follow the
@@ -435,6 +484,10 @@ func entries(_ dir: URL) -> [String] {
 private func modificationDate(_ url: URL) -> Date? {
     var st = stat()
     guard lstat(url.path, &st) == 0 else { return nil }
+    return mtime(st)
+}
+
+private func mtime(_ st: stat) -> Date {
     let t = st.st_mtimespec
     return Date(timeIntervalSince1970: TimeInterval(t.tv_sec) + TimeInterval(t.tv_nsec) / 1e9)
 }
