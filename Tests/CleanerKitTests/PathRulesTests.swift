@@ -273,9 +273,26 @@ func pathRulesTests() {
         expect(ckL(rules, home/"Library/WebKit/com.foo.app"))
         expect(ckL(rules, home/"Library/LaunchAgents/com.foo.agent.plist"))
         expect(!ckL(rules, home/"Library/LaunchAgents/com.foo.agent"))
-        // direct children only
-        expect(!ckL(rules, home/"Library/Application Support/com.foo.app/data"))
+        // deeper below an app folder; never the root itself
+        expect(ckL(rules, home/"Library/Application Support/BraveSoftware/Brave-Browser"))
         expect(!ckL(rules, home/"Library/Application Support"))
+        expect(!ckL(rules, home/"Library/Preferences/ByHost/com.foo.app.plist"))
+        expect(!ckL(rules, home/"Library/Application Support/com.apple.sharedfilelist/x/com.foo.sfl4"))
+        expect(!ckL(rules, home/"Library/Application Support/Elements/x"))
+        // removed-app roots: XDG folders, logs, group containers, app dot-folders
+        expect(ckL(rules, home/".config/zed"))
+        expect(ckL(rules, home/".local/share/karabiner"))
+        expect(ckL(rules, home/"Library/Logs/Zed"))
+        expect(ckL(rules, home/"Library/Group Containers/EG27766DY7.com.wacom.Driver"))
+        expect(ckL(rules, home/"Library/Application Scripts/org.pqrs.Karabiner"))
+        expect(ckL(rules, home/".vscode-oss"))
+        expect(!ckL(rules, home/".config"))
+        expect(!ckL(rules, home/".ssh"))
+        expect(!ckL(rules, home/".Trash"))
+        expect(!ckL(rules, home/".zshrc"))
+        expect(!ckL(rules, home/".gradle"))
+        expect(!ckL(rules, home/"notdot"))
+        expect(!ckL(rules, home/"Library/Group Containers/group.com.apple.notes"))
         // still denied
         expect(!ckL(rules, home/"Library/Keychains/login.keychain-db"))
         expect(!ckL(rules, home/"Library/Application Support/MobileSync"))
@@ -292,7 +309,8 @@ func pathRulesTests() {
         expect(!ckL(rules, home/"Library/Application Support/Elements"))
         expect(!ckL(rules, home/"Library/Application Support/elements"))
         // not a leftover root
-        expect(!ckL(rules, home/"Library/Logs/com.foo.app"))
+        expect(!ckL(rules, home/"Library/Keychains2/com.foo.app"))
+        expect(!ckL(rules, home/"Library/com.foo.app"))
         expect(!ckL(rules, URL(fileURLWithPath: home.path + "/Library/Caches/../Keychains")))
         // check() still refuses Preferences
         expect(!ck(rules, home/"Library/Preferences/com.foo.app.plist"))

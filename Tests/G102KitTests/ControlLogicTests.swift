@@ -2,12 +2,7 @@ import Foundation
 @testable import G102Kit
 
 func controlLogicTests() {
-    func freshDefaults() -> UserDefaults {
-        let name = "g102.tests.\(UUID().uuidString)"
-        let d = UserDefaults(suiteName: name)!
-        d.removePersistentDomain(forName: name)
-        return d
-    }
+    func freshDefaults() -> UserDefaults { TestDefaults.fresh() }
     var breathing = LightingState.default
     breathing.mode = .breathing
 

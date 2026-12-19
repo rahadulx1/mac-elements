@@ -61,8 +61,8 @@ func toolItemsTests() {
         h.runner.set(t.key("brew", "cleanup", "--prune=all", "-s", "-n"), stdout: "Would remove: \(old.path) (5KB)\n")
         let items = Scanner.scan(.homebrew, ctx)
         let cache = items.first { $0.title == "Homebrew cache" }
-        expectEqual(cache?.paths.map(\.lastPathComponent).sorted(), ["api", "bootsnap"])
-        expect((cache?.size ?? 0) >= 35_000)
+        expectEqual(cache?.paths.map(\.lastPathComponent).sorted(), ["bootsnap"])   // api index stays
+        expect((cache?.size ?? 0) >= 5_000)
         expect(cache?.defaultSelected == true)
         expect(items.contains { $0.title == "Homebrew: old versions" })
         expect(!items.contains { $0.paths.contains { $0.path.contains("/pip/") } })   // pip is Python's

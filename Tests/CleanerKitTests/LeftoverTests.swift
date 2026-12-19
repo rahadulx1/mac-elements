@@ -118,13 +118,13 @@ func leftoverTests() {
                     [(l/"LaunchAgents/net.dead.agent.plist").path, (l/"Application Support/net.dead.agent").path])
     }
 
-    test("leftoverSkipsAnythingTouchedWithin30Days") {
+    test("leftoverSkipsAnythingTouchedWithin7Days") {
         let h = FakeHome(); defer { h.cleanup() }
         let now = Date(), old = now.addingTimeInterval(-40 * 86400)
         let s = h.home/"Library/Application Support"
-        // Old folder, but a file deep inside was written 10 days ago.
+        // Old folder, but a file deep inside was written 5 days ago.
         setMTime(h.file("Library/Application Support/net.used.tool/a/b/token.json", bytes: 10),
-                 now.addingTimeInterval(-10 * 86400))
+                 now.addingTimeInterval(-5 * 86400))
         for rel in ["net.used.tool/a/b", "net.used.tool/a", "net.used.tool"] { setMTime(s/rel, old) }
         setMTime(h.file("Library/Application Support/net.stale.tool/a/x", bytes: 10), old)
         for rel in ["net.stale.tool/a", "net.stale.tool"] { setMTime(s/rel, old) }
@@ -233,7 +233,7 @@ func leftoverTests() {
 
 // MARK: - Helpers
 
-/// `now` defaults to 60 days ahead, so freshly made files count as untouched for 30 days.
+/// `now` defaults to 60 days ahead, so freshly made files count as untouched for 7 days.
 private func lctx(_ h: FakeHome, installed: Set<String>?, fda: Bool = true,
                   running: RunningSet = RunningSet(), env: CleanerEnvironment? = nil,
                   now: Date = Date().addingTimeInterval(60 * 86400)) -> ScanContext {

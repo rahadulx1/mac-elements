@@ -5,6 +5,7 @@ effectEncoderTests()
 presetStoreTests()
 controlLogicTests()
 buttonMappingTests()
+TestDefaults.removeAll()
 
 if failures > 0 {
     print("FAILED: \(failures) failure(s)")

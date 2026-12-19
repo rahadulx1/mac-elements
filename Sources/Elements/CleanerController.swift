@@ -98,8 +98,8 @@ final class CleanerController: ObservableObject {
         Task.detached(priority: .userInitiated) { [self] in
             let runner = ProcessRunner()
             let ctx = ScanContext(env: env, hasFullDiskAccess: fda, running: RunningSet.live(),
-                                  installedBundleIDs: InstalledApps.collect(env: env, runner: runner),
-                                  runner: runner)
+                                  installedApps: InstalledApps.inventory(env: env, runner: runner),
+                                  casks: CaskIndex.load(home: env.home), runner: runner)
             await withTaskGroup(of: Void.self) { group in
                 for c in CategoryID.allCases {
                     group.addTask {

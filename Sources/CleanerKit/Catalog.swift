@@ -7,15 +7,22 @@ public struct ScanContext: Sendable {
     public var running: RunningSet
     /// nil disables leftovers (installed apps couldn't be listed reliably).
     public var installedBundleIDs: Set<String>?
+    /// App names and name words too; nil limits leftovers to bundle-id matching.
+    public var installedApps: AppInventory?
+    /// Homebrew's cask list; nil skips the Homebrew-confirmed leftovers.
+    public var casks: [CaskRecord]?
     public var runner: CommandRunner
     public var now: Date
 
     public init(env: CleanerEnvironment, hasFullDiskAccess: Bool, running: RunningSet = RunningSet(),
-                installedBundleIDs: Set<String>? = nil, runner: CommandRunner, now: Date = Date()) {
+                installedBundleIDs: Set<String>? = nil, installedApps: AppInventory? = nil,
+                casks: [CaskRecord]? = nil, runner: CommandRunner, now: Date = Date()) {
         self.env = env
         self.hasFullDiskAccess = hasFullDiskAccess
         self.running = running
-        self.installedBundleIDs = installedBundleIDs
+        self.installedBundleIDs = installedBundleIDs ?? installedApps?.ids
+        self.installedApps = installedApps
+        self.casks = casks
         self.runner = runner
         self.now = now
     }
@@ -345,6 +352,24 @@ public enum Catalog {
         return newest
     }
 
+    /// Newest modification of any file (not folder) at or below `url`: folder dates change when
+    /// something inside is deleted, including by this cleaner. `distantPast` when there are no
+    /// files; nil when unreadable or over `budget` entries.
+    static func newestFileModification(_ url: URL, budget: inout Int, depth: Int = 0) -> Date? {
+        budget -= 1
+        guard budget >= 0, depth <= 64 else { return nil }
+        var st = stat()
+        guard lstat(url.path, &st) == 0 else { return nil }
+        guard st.st_mode & S_IFMT == S_IFDIR else { return mtime(st) }
+        guard let names = try? FileManager.default.contentsOfDirectory(atPath: url.path) else { return nil }
+        var newest = Date.distantPast
+        for name in names {
+            guard let m = newestFileModification(url / name, budget: &budget, depth: depth + 1) else { return nil }
+            newest = max(newest, m)
+        }
+        return newest
+    }
+
     /// Who may clean `~/Library/Containers/<name>/Data/Library/Caches`. Apple containers follow the
     /// user-caches allowlist, except `com.apple.appstore` (its cache is filtered by file name above).
     private static func containerClaimant(_ name: String, _ own: String, _ root: URL) -> CategoryID? {
@@ -381,7 +406,11 @@ public enum Catalog {
                 for ide in entries(caches / name) { b.add(caches / name / ide, title: "JetBrains — \(ide)") }
             } else {
                 // The Homebrew cache too: `brew cleanup` keeps most of it, so it's cleaned as a folder.
-                group(caches / name, devCachesTitles[name.lowercased()] ?? name)
+                // Its `api` index stays: brew needs it, and the Leftovers scan reads it.
+                let dir = caches / name
+                let keepAPI = name.lowercased() == "homebrew"
+                b.addGroup(entries(dir).filter { !keepAPI || $0 != "api" }.map { dir / $0 },
+                           title: devCachesTitles[name.lowercased()] ?? name)
             }
         }
         for name in entries(home / ".cache") where devCategory(for: ".cache/\(name)") == b.category {
@@ -450,12 +479,20 @@ public enum Catalog {
 
     public static let leftoversUnavailableReason = "Can't list installed apps reliably"
 
-    /// Reverse-DNS entries no installed or running app, and no live launchd job, relates to.
-    /// Containers only with Full Disk Access; LaunchAgents only when their program is gone.
-    /// Kept as well: anything touched in the last 30 days (newest entry anywhere inside), and
-    /// entries whose vendor (`com.<vendor>.…`) names a command-line tool on the search paths,
-    /// e.g. `com.vercel.cli` while `vercel` is installed (CLI tools aren't apps; their login lives there).
-    /// `~/Library/Caches` is left out: User caches already offers (and deletes) those entries.
+    /// Three tiers, each offered once (a path claimed by an earlier tier is skipped later):
+    /// 1. Removed apps Homebrew knows (see `RemovedApps.find`): one row per app with every file its
+    ///    zap list names, ticked; plus `brew uninstall` for an app Homebrew still lists although it
+    ///    was deleted by hand.
+    /// 2. Reverse-DNS entries no installed or running app, and no live launchd job, relates to.
+    ///    Containers only with Full Disk Access; LaunchAgents only when their program is gone.
+    ///    Kept as well: anything touched in the last 7 days (newest entry anywhere inside), and
+    ///    entries whose vendor (`com.<vendor>.…`) names a command-line tool on the search paths,
+    ///    e.g. `com.vercel.cli` while `vercel` is installed (CLI tools aren't apps; their login lives
+    ///    there). `~/Library/Caches` is left out: User caches already offers those entries.
+    /// 3. Unconfirmed: `~/Library/Application Support` folders with an app-style name (capitalised,
+    ///    not Apple's) that shares no word with anything installed, running or on the search paths,
+    ///    untouched for 7 days. Unticked.
+    /// Everything is moved to the Trash.
     private static func leftovers(_ b: inout Builder) {
         guard let installed = b.ctx.installedBundleIDs else {
             b.addPlaceholder(key: "unavailable", reason: leftoversUnavailableReason, action: .trash)
@@ -476,25 +513,109 @@ public enum Catalog {
                 }
             }
         }
-        let matcher = LeftoverMatcher(installed: keep)
         let tools = toolNames(b.ctx.env)
-        let cutoff = b.ctx.now.addingTimeInterval(-30 * 86400)
+        var claimed: [String] = []
+        func isClaimed(_ url: URL) -> Bool {
+            let p = url.standardizedFileURL.path
+            return claimed.contains { $0 == p || p.hasPrefix($0 + "/") || $0.hasPrefix(p + "/") }
+        }
+
+        // 1. Homebrew-confirmed removed apps.
+        if let casks = b.ctx.casks, let inventory = b.ctx.installedApps {
+            let caskroom = Set(["/opt/homebrew/Caskroom", "/usr/local/Caskroom"].flatMap {
+                entries(root / String($0.dropFirst()))
+            })
+            let removed = RemovedApps.find(records: casks, inventory: inventory, keepIDs: keep, tools: tools,
+                                           caskroom: caskroom, ctx: b.ctx, rules: b.rules)
+            for app in removed {
+                if !app.paths.isEmpty, b.addLeftoverGroup(app.paths, title: app.title, defaultSelected: true) {
+                    claimed += app.paths.map { $0.standardizedFileURL.path }
+                }
+                if app.staleRecord {
+                    b.addCommand(tool: "brew", args: ["uninstall", "--cask", "--force", app.token],
+                                 title: "\(app.title) — Homebrew still lists it")
+                }
+            }
+        }
+
+        // 2. Reverse-DNS names.
+        let matcher = LeftoverMatcher(installed: keep)
+        let cutoff = b.ctx.now.addingTimeInterval(-7 * 86400)
         for (rel, _) in PathRules.leftoverTable {
             if rel == "Library/Caches" { continue }
             if rel == "Library/Containers" && !b.ctx.hasFullDiskAccess { continue }
             let dir = b.home / rel
             for name in entries(dir) where matcher.isLeftover(name) {
                 if dir == userAgents && !deadAgents.contains(name) { continue }
+                if isClaimed(dir / name) { continue }
                 if let id = normalizeBundleName(name) {
                     let vendor = id.split(separator: ".")[1].lowercased()
                     if tools.contains(vendor) { continue }
                 }
-                var budget = tmpWalkBudget
-                guard let newest = newestModification(dir / name, budget: &budget), newest < cutoff else { continue }
+                var budget = leftoverWalkBudget
+                guard let newest = newestFileModification(dir / name, budget: &budget), newest < cutoff else { continue }
                 b.addLeftover(dir / name, title: "\(name) — \(dir.lastPathComponent)")
+                claimed.append((dir / name).standardizedFileURL.path)
+            }
+        }
+
+        // 3. Unconfirmed app-named folders.
+        guard let inventory = b.ctx.installedApps else { return }
+        var known = inventory.tokens
+        for id in keep { known.formUnion(nameTokens(id)) }
+        for t in tools { known.formUnion(nameTokens(t)) }
+        for p in b.ctx.running.processNames { known.formUnion(nameTokens(p)) }
+        for dir in ["opt/homebrew/Cellar", "opt/homebrew/Caskroom", "usr/local/Cellar", "usr/local/Caskroom"] {
+            for n in entries(root / dir) { known.formUnion(nameTokens(n)) }
+        }
+        known.subtract(genericNameWords)
+        let support = b.home / "Library/Application Support"
+        for name in entries(support) {
+            guard let first = name.unicodeScalars.first, first.isASCII, CharacterSet.uppercaseLetters.contains(first),
+                  normalizeBundleName(name, minComponents: 2) == nil,
+                  !name.lowercased().hasPrefix("com.apple"), !isAppleName(name, root: root),
+                  !appleSupportDirs.contains(name.lowercased()) else { continue }
+            let words = nameTokens(name).subtracting(genericNameWords)
+            guard !words.isEmpty, words.isDisjoint(with: known) else { continue }
+            let url = support / name
+            if isClaimed(url) { continue }
+            var budget = leftoverWalkBudget
+            guard let newest = newestFileModification(url, budget: &budget), newest < cutoff else { continue }
+            // Its home folder too, when named with the same words (`Stacher7` and `~/.stacher`).
+            var urls = [url]
+            for dot in entries(b.home) where dot.hasPrefix(".") && nameTokens(dot) == words {
+                let d = b.home / dot
+                var budget = leftoverWalkBudget
+                guard !isClaimed(d), let m = newestFileModification(d, budget: &budget), m < cutoff else { continue }
+                urls.append(d)
+            }
+            if b.addLeftoverGroup(urls, title: "\(name) — not sure, check first", defaultSelected: false) {
+                claimed += urls.map { $0.standardizedFileURL.path }
             }
         }
     }
+
+    /// Entries walked per leftover when checking its age (editor extension folders run to 100k files).
+    static let leftoverWalkBudget = 500_000
+
+    /// Words too common to tell apps apart ("Microsoft Office Helper" shares nothing useful via "helper").
+    static let genericNameWords: Set<String> = [
+        "app", "apps", "com", "org", "net", "the", "for", "mac", "macos", "osx", "helper", "desktop", "agent",
+        "apple", "service", "services", "support", "data", "studio", "code", "pro", "plus", "tool", "tools",
+        "manager", "launcher", "electron", "framework", "free", "lite", "beta", "preview", "edition", "update",
+        "updater", "player", "plugin", "plugins", "extension", "extensions", "cache", "caches", "files", "user",
+        "shared", "group", "daemon", "client", "server", "core", "kit", "lib", "library", "application",
+    ]
+
+    /// Apple folders in `~/Library/Application Support` whose names don't say so.
+    static let appleSupportDirs: Set<String> = [
+        "crashreporter", "diskimages", "categories", "askpermission", "differentialprivacy", "intelligenceflow",
+        "locationaccessstored", "networkserviceproxy", "icloud", "callhistorydb", "callhistorytransactions",
+        "knowledge", "clouddocs", "fileprovider", "facetime", "music", "homeenergyd", "icdd", "animoji",
+        "addressbook", "dock", "accounts", "quick look", "syncservices", "mobilesync", "contextstoreagent",
+        "familycircle", "audio", "voicetrigger", "assistant", "tv", "podcasts", "books", "news", "stocks",
+        "photos", "shortcuts", "siri", "spotlight", "screen time", "app store", "mail", "messages", "safari",
+    ]
 
     /// Lowercased names of the executables in `env.toolSearchPaths`.
     static func toolNames(_ env: CleanerEnvironment) -> Set<String> {
@@ -573,6 +694,26 @@ private struct Builder {
     mutating func addLeftover(_ url: URL, title: String) {
         guard rules.checkLeftover(url) else { return }
         let item = CleanItem(category: category, title: title, paths: [url], action: .trash, defaultSelected: false)
+        guard seen.insert(item.id).inserted else { return }
+        items.append(item)
+    }
+
+    /// One `.trash` item covering several paths (each must pass `PathRules.checkLeftover`;
+    /// failing ones are dropped). Returns whether an item was added.
+    @discardableResult
+    mutating func addLeftoverGroup(_ urls: [URL], title: String, defaultSelected: Bool) -> Bool {
+        let ok = urls.filter { rules.checkLeftover($0) }
+        guard !ok.isEmpty else { return false }
+        let item = CleanItem(category: category, title: title, paths: ok, action: .trash, defaultSelected: defaultSelected)
+        guard seen.insert(item.id).inserted else { return false }
+        items.append(item)
+        return true
+    }
+
+    /// A command run as the user (sized 0: it frees no disk space of its own).
+    mutating func addCommand(tool: String, args: [String], title: String, defaultSelected: Bool = true) {
+        let item = CleanItem(category: category, title: title, action: .command(tool: tool, args: args), size: 0,
+                             defaultSelected: defaultSelected)
         guard seen.insert(item.id).inserted else { return }
         items.append(item)
     }

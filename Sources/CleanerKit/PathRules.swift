@@ -187,21 +187,47 @@ public struct PathRules: Sendable {
         return isAllowed(p)
     }
 
-    /// Leftovers only (`.trash` actions): a direct child of a leftover root. The denylist applies
-    /// except `~/Library/Preferences`. Never `com.apple.*` or Elements' own data.
+    /// Roots below which removed-app files (Homebrew zap lists) may be trashed at any depth.
+    static let leftoverDeepRoots: [String] = [
+        "Library/Logs", "Library/Application Scripts", "Library/Group Containers", "Library/Cookies",
+        ".config", ".local/share", ".local/state",
+    ]
+
+    /// Leftovers only (`.trash` actions). Allowed: a direct child of a leftover root (`plistOnly`
+    /// roots: `.plist` names only); anything deeper below a direct child of a folder leftover root;
+    /// anything below `leftoverDeepRoots`; a home `.folder` not in `RemovedApps.protectedDotNames`.
+    /// The denylist applies except `~/Library/Preferences`. Never a `com.apple.*` component or
+    /// Elements' own data.
     public func checkLeftover(_ url: URL) -> Bool {
         guard let p = normalized(url) else { return false }
         if isDenied(p, leftoverDenied) { return false }
         let leaf = p.last!
         let lower = leaf.lowercased()
-        if lower.contains("com.apple.") { return false }   // also group./systemgroup./TEAMID.com.apple.*
-        if !ownBundleID.isEmpty, lower.hasPrefix(ownBundleID.lowercased()) { return false }
-        let parent = Array(p.dropLast())
-        for entry in leftoverParents where parent == entry.comps {
-            if entry.plistOnly && !lower.hasSuffix(".plist") { return false }
-            if entry.comps.last == "Application Support" && lower == "elements" { return false }
+        let own = ownBundleID.lowercased()
+        func clean(_ below: ArraySlice<String>) -> Bool {
+            for c in below {
+                let l = c.lowercased()
+                if l.contains("com.apple") { return false }   // also group./systemgroup./TEAMID.com.apple*
+                if !own.isEmpty, l.hasPrefix(own) { return false }
+            }
             return true
         }
+        let parent = Array(p.dropLast())
+        for entry in leftoverParents where isPrefix(entry.comps, of: parent) {
+            let below = p[entry.comps.count...]
+            guard clean(below) else { return false }
+            if entry.comps.last == "Application Support", below.first?.lowercased() == "elements" { return false }
+            if parent == entry.comps {
+                return !entry.plistOnly || lower.hasSuffix(".plist")
+            }
+            return !entry.plistOnly
+        }
+        for rel in Self.leftoverDeepRoots {
+            let r = home + rel.split(separator: "/").map(String.init)
+            if p.count > r.count, isPrefix(r, of: p) { return clean(p[r.count...]) }
+        }
+        if parent == home, leaf.hasPrefix("."), leaf.count > 1,
+           !RemovedApps.protectedDotNames.contains(lower) { return clean([leaf]) }
         return false
     }
 

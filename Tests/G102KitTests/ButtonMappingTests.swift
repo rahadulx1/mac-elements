@@ -2,12 +2,7 @@ import Foundation
 @testable import G102Kit
 
 func buttonMappingTests() {
-    func freshDefaults() -> UserDefaults {
-        let name = "g102.tests.\(UUID().uuidString)"
-        let d = UserDefaults(suiteName: name)!
-        d.removePersistentDomain(forName: name)
-        return d
-    }
+    func freshDefaults() -> UserDefaults { TestDefaults.fresh() }
 
     test("cgButtonNumbers") {
         expectEqual(MouseButton.middle.cgButtonNumber, 2)

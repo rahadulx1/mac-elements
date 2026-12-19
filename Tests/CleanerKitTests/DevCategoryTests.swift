@@ -119,7 +119,8 @@ func devCategoryTests() {
         h.file("Library/Caches/Homebrew/api/y", bytes: 10)
         let items = Catalog.items(.homebrew, ctx(h))
         expectEqual(items.map(\.title), ["Homebrew cache"])
-        expectEqual(items.first?.paths.count, 2)
+        // The api index stays: brew needs it and the Leftovers scan reads it.
+        expectEqual(items.first?.paths.map(\.lastPathComponent), ["downloads"])
         expect(Catalog.items(.developer, ctx(h)).isEmpty)
     }
     test("orphanedPnpmStoreIsAPathRow") {

@@ -70,6 +70,11 @@ public enum InstalledApps {
     /// `.app`/`.appex` bundles included. nil when Spotlight fails or its own results yield fewer
     /// than `minimumCount` ids (the direct scan only supplements a trustworthy Spotlight list).
     public static func collect(env: CleanerEnvironment, runner: CommandRunner) -> Set<String>? {
+        inventory(env: env, runner: runner)?.ids
+    }
+
+    /// `collect`, plus every app's file name and the words of its names, executable and id.
+    public static func inventory(env: CleanerEnvironment, runner: CommandRunner) -> AppInventory? {
         let result = runner.run("/usr/bin/mdfind", [spotlightQuery])
         guard result.status == 0 else { return nil }
         let spotlightApps = result.stdout.split(separator: "\n").filter { $0.hasPrefix("/") }
@@ -83,8 +88,18 @@ public enum InstalledApps {
             apps += entries(dir).filter { $0.lowercased().hasSuffix(".app") }.map { dir / $0 }
         }
         var ids: Set<String> = []
+        var inv = AppInventory()
         for app in apps {
-            ids.formUnion(appIDs(app))
+            let appIDs = appIDs(app)
+            ids.formUnion(appIDs)
+            inv.appNames.insert(app.lastPathComponent.lowercased())
+            inv.tokens.formUnion(nameTokens(app.deletingPathExtension().lastPathComponent))
+            for id in appIDs { inv.tokens.formUnion(nameTokens(id)) }
+            if let info = Bundle(url: app)?.infoDictionary {
+                for key in ["CFBundleName", "CFBundleDisplayName", "CFBundleExecutable"] {
+                    if let v = info[key] as? String { inv.tokens.formUnion(nameTokens(v)) }
+                }
+            }
             guard Bundle(url: app)?.bundleIdentifier != nil else { continue }   // wrapper or not a bundle
             for sub in ["Contents/Applications", "Contents/PlugIns", "Contents/Library/LoginItems"] {
                 for name in entries(app / sub) {
@@ -94,7 +109,8 @@ public enum InstalledApps {
                 }
             }
         }
-        return ids
+        inv.ids = ids
+        return inv
     }
 
     /// The app's bundle id; for an iOS/iPadOS app on Apple Silicon (`X.app/Wrapper/<Y>.app`,

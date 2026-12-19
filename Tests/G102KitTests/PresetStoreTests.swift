@@ -2,12 +2,7 @@ import Foundation
 @testable import G102Kit
 
 func presetStoreTests() {
-    func freshDefaults() -> UserDefaults {
-        let name = "g102.tests.\(UUID().uuidString)"
-        let d = UserDefaults(suiteName: name)!
-        d.removePersistentDomain(forName: name)
-        return d
-    }
+    func freshDefaults() -> UserDefaults { TestDefaults.fresh() }
     var purple = LightingState.default
     purple.zoneColors = [RGB(r: 128, g: 0, b: 255)]
 
