@@ -80,6 +80,11 @@ What the cleaner never touches:
 - Docker containers, volumes, networks and tagged images.
 - Elements itself and its own settings.
 - Symlinks are never followed out of an allowed folder. A link is removed as a link and its target is left alone.
+- Other disks mounted inside a cleaned folder. Removal stays on one filesystem.
+- Apple's own folders in `/Library/Caches` and folders owned by system accounts. Folders owned by root or another system account in the admin locations are emptied, never removed.
+- Live files in the temp folder: hidden and `com.apple` entries, sockets, folders of running processes, and anything with a file changed in the last three days.
+- Leftovers changed in the last 30 days, and folders of command-line tools you still have (for example `com.vercel.cli` while `vercel` is installed).
+- Downloaded macOS updates, unless `softwareupdate` reports that none are pending.
 
 ### Default key map
 
