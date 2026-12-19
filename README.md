@@ -74,8 +74,8 @@ Categories: user caches, logs and crash reports, developer junk (Xcode, simulato
 What the cleaner never touches:
 
 - `/System`, `/usr`, `/bin`, `/sbin`, `/private/var/db`, `/Library/Apple`, anything inside an `.app` bundle, or anything protected by SIP.
-- Your documents, desktop, pictures, iCloud Drive, iPhone and iPad backups, Photos libraries, Mail messages (only attachment caches), Keychains and preferences.
-- App data in `Application Support`, except the opt-in leftovers category, which only moves items to the Trash.
+- Your documents, desktop, pictures, iCloud Drive, iPhone and iPad backups, Photos libraries, Mail messages (only attachment caches) and Keychains.
+- Preferences, containers and `Application Support` data of apps you still have. Only the opt-in leftovers category may move orphaned preferences, containers, saved state, launch agents and `Application Support` folders of removed apps to the Trash. Nothing else in those locations is touched.
 - Language files and app binaries. It never strips or thins apps, because that breaks their signatures.
 - Docker containers, volumes, networks and tagged images.
 - Elements itself and its own settings.
