@@ -4,7 +4,7 @@ One small macOS menu bar app that combines four things:
 
 - **Key remapping.** Makes any non-Apple keyboard behave like a Magic Keyboard (Win to Option, Alt to Command, F-keys to media keys, lock screen, Mission Control, Launchpad, screenshot). The rules are editable.
 - **Logitech G102 / G203 mouse.** RGB lighting without G HUB, plus button remaps. Middle, back and forward remaps work with any non-Apple mouse.
-- **Menu bar stats.** CPU, memory, temperature, power, internet speed and free storage, each shown with its own icon.
+- **Menu bar stats.** CPU, memory, temperature, power, internet speed and free storage, each shown with its own icon (internet speed uses its ↑ ↓ arrows instead).
 - **Junk cleaner.** Finds caches, logs and other files that apps rebuild on their own, and removes the ones you pick. It never touches system files.
 
 <p align="center">
@@ -69,7 +69,7 @@ Categories: user caches, logs and crash reports, developer junk (Xcode, simulato
 - **Caches and logs are deleted permanently.** Leftovers from removed apps are only moved to the Trash, and the whole category is unchecked by default because matching them is a guess. Xcode archives, the Maven repository, simulator runtimes and installers are also unchecked by default.
 - **Running apps are skipped.** If the app that owns a cache is open, its items are skipped. Quit the app and clean again.
 - **Full Disk Access is optional.** Without it the Cleaner doesn't open other apps' containers, so Mail, Safari, app container caches and the Trash listing show as unavailable. The page has an **Open Settings** button.
-- **Dry run.** Start Elements from Terminal with `ELEMENTS_CLEANER_DRY_RUN=1` to print what would be removed and delete nothing.
+- **Preview.** Click **Preview** to list everything Clean would remove, with the total size, without deleting anything. While a clean runs, the page shows its progress and how much has been freed so far.
 
 What the cleaner never touches:
 

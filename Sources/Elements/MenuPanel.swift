@@ -67,7 +67,8 @@ struct MenuBarLabel: View {
         let content = HStack(spacing: 8) {
             ForEach(metrics, id: \.self) { m in
                 HStack(spacing: 2) {
-                    Image(systemName: m.symbolName)
+                    // The ↑/↓ arrows already label the speed, so it gets no icon.
+                    if m != .network { Image(systemName: m.symbolName) }
                     if m == .network {
                         let lines = StatsFormat.menuBarNetworkLines(stats.snapshot)
                         VStack(alignment: .trailing, spacing: -2) {

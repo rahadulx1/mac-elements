@@ -7,11 +7,38 @@ public struct CleanReport: Sendable {
     /// `item` is the item's title.
     public var skipped: [(item: String, reason: String)]
     public var adminCancelled: Bool
+    /// Dry run only: one line per action that would have been taken ("Remove /path", "Run brew …").
+    public var preview: [String]
+    /// Dry run only: sum of the sizes of the items in `preview`.
+    public var previewBytes: UInt64
 
-    public init(freedBytes: UInt64 = 0, skipped: [(item: String, reason: String)] = [], adminCancelled: Bool = false) {
+    public init(freedBytes: UInt64 = 0, skipped: [(item: String, reason: String)] = [], adminCancelled: Bool = false,
+                preview: [String] = [], previewBytes: UInt64 = 0) {
         self.freedBytes = freedBytes
         self.skipped = skipped
         self.adminCancelled = adminCancelled
+        self.preview = preview
+        self.previewBytes = previewBytes
+    }
+}
+
+/// Reported while cleaning: before each item, once before the admin step, and once at the end
+/// (`current` empty, `done == total`).
+public struct CleanProgress: Sendable, Equatable {
+    public var done: Int
+    public var total: Int
+    /// Title of the item being cleaned now.
+    public var current: String
+    public var freedBytes: UInt64
+    /// True while the one admin step runs (macOS shows its password prompt then).
+    public var waitingForPassword: Bool
+
+    public init(done: Int, total: Int, current: String, freedBytes: UInt64, waitingForPassword: Bool = false) {
+        self.done = done
+        self.total = total
+        self.current = current
+        self.freedBytes = freedBytes
+        self.waitingForPassword = waitingForPassword
     }
 }
 
@@ -173,12 +200,22 @@ public enum Cleaner {
 
     /// Order: running re-check → user deletes/trash → user commands → one admin call.
     /// Failures are recorded per item and the run continues. `ctx.running` must be fresh.
-    /// Under `dryRun` it prints what it would do and touches nothing.
+    /// Under `dryRun` it records what it would do in `report.preview` and touches nothing.
+    /// `progress` is called on the calling thread.
     public static func clean(_ items: [CleanItem], ctx: ScanContext, rules: PathRules,
                              admin: AdminRunner, adminScript: URL, dryRun: Bool,
-                             trash: (URL) throws -> Void = { try FileManager.default.trashItem(at: $0, resultingItemURL: nil) })
+                             trash: (URL) throws -> Void = { try FileManager.default.trashItem(at: $0, resultingItemURL: nil) },
+                             progress: (CleanProgress) -> Void = { _ in })
         -> CleanReport {
         var report = CleanReport()
+        var done = 0, total = 0
+        func step(_ title: String, admin: Bool = false) {
+            progress(CleanProgress(done: done, total: total, current: title, freedBytes: report.freedBytes,
+                                   waitingForPassword: admin))
+        }
+        func previewed(_: CleanItem, _ line: String) {
+            report.preview.append(line)
+        }
         func skip(_ item: CleanItem, _ reason: String) { report.skipped.append((item.title, reason)) }
         func freed(_ item: CleanItem) { report.freedBytes &+= item.size ?? 0 }
 
@@ -190,16 +227,23 @@ public enum Cleaner {
         }
         let adminItems = todo.filter(isAdmin)
         let userItems = todo.filter { !isAdmin($0) }
+        total = todo.count
+        if dryRun { report.previewBytes = todo.reduce(0) { $0 &+ ($1.size ?? 0) } }
 
         // 2. User deletes and trash.
         for item in userItems {
+            switch item.action {
+            case .deleteContents, .trash: step(item.title)
+            case .command, .deleteSnapshot: continue
+            }
+            defer { done += 1 }
             switch item.action {
             case .deleteContents:
                 guard !item.paths.isEmpty else { skip(item, "nothing to remove"); continue }
                 var firstError: String?
                 for url in item.paths {
                     guard rules.check(url) else { firstError = firstError ?? notAllowedReason; continue }
-                    if dryRun { print("DRY RUN would remove \(url.path)"); continue }
+                    if dryRun { previewed(item, "Remove \(url.path)"); continue }
                     if let e = removeLeaf(url, rules: rules) { firstError = firstError ?? e }
                 }
                 if let e = firstError { skip(item, e) } else if !dryRun { freed(item) }
@@ -208,7 +252,7 @@ public enum Cleaner {
                 var firstError: String?
                 for url in item.paths {
                     guard rules.checkLeftover(url) else { firstError = firstError ?? notAllowedReason; continue }
-                    if dryRun { print("DRY RUN would trash \(url.path)"); continue }
+                    if dryRun { previewed(item, "Move to Trash \(url.path)"); continue }
                     do { try trash(url) } catch { firstError = firstError ?? error.localizedDescription }
                 }
                 if let e = firstError { skip(item, e) } else if !dryRun { freed(item) }
@@ -220,8 +264,10 @@ public enum Cleaner {
         // 3. User commands.
         for item in userItems {
             guard case .command(let tool, let args) = item.action else { continue }
+            step(item.title)
+            defer { done += 1 }
             guard let path = locateTool(tool, in: ctx.env) else { skip(item, "tool not found"); continue }
-            if dryRun { print("DRY RUN would run \(([tool] + args).joined(separator: " "))"); continue }
+            if dryRun { previewed(item, "Run \(([tool] + args).joined(separator: " "))"); continue }
             let r = ctx.runner.run(path, args)
             if r.status == 0 { freed(item) } else { skip(item, "exit \(r.status)") }
         }
@@ -234,19 +280,30 @@ public enum Cleaner {
             included.append(item)
             lines += e.lines
         }
-        guard !included.isEmpty else { return report }
-        if dryRun {
-            for line in lines { print("DRY RUN admin: \(line)") }
+        func finish() -> CleanReport {
+            done = total
+            step("")
             return report
         }
+        guard !included.isEmpty else { return finish() }
+        if dryRun {
+            for line in lines {
+                let parts = line.split(separator: "\t", maxSplits: 1).map(String.init)
+                guard parts.count == 2 else { continue }
+                report.preview.append(parts[0] == "snapshot" ? "Delete snapshot \(parts[1]) (admin)"
+                                                             : "Remove (admin) \(parts[1])")
+            }
+            return finish()
+        }
+        step("System items (admin)", admin: true)
         guard FileManager.default.isReadableFile(atPath: adminScript.path) else {
             included.forEach { skip($0, "admin script missing") }
-            return report
+            return finish()
         }
         let manifest = ctx.env.tmp.appending(path: "elements-clean-\(UUID().uuidString).txt")
         guard writePrivately(lines.map { $0 + "\n" }.joined(), to: manifest.path) else {
             included.forEach { skip($0, "could not write manifest") }
-            return report
+            return finish()
         }
         let result = admin.run(scriptPath: adminScript.path, manifestPath: manifest.path)
         unlink(manifest.path)
@@ -259,7 +316,7 @@ public enum Cleaner {
         case .failed(let msg):
             included.forEach { skip($0, msg) }
         }
-        return report
+        return finish()
     }
 
     /// Admin work: anything flagged, and snapshots always.

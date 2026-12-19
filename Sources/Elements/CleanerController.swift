@@ -24,8 +24,10 @@ final class CleanerController: ObservableObject {
     @Published private(set) var hasScanned = false
     /// The last clean's report; kept through the rescan that follows it.
     @Published private(set) var lastReport: CleanReport?
-    /// Whether the last clean was a dry run (`ELEMENTS_CLEANER_DRY_RUN=1`).
-    @Published private(set) var lastCleanWasDryRun = false
+    /// Whether the last run was a Preview (nothing deleted; `lastReport.preview` lists what would go).
+    @Published private(set) var lastRunWasPreview = false
+    /// Live progress while cleaning; nil otherwise.
+    @Published private(set) var progress: CleanProgress?
 
     /// Bumped on every scan and on cancel; results from an older scan are dropped.
     private var generation = 0
@@ -127,20 +129,22 @@ final class CleanerController: ObservableObject {
     }
 
     /// Call after the user confirmed. Cleans the selected, enabled items, then refreshes storage and rescans.
-    func clean() {
+    /// With `preview` nothing is touched: the report lists what would be removed.
+    func clean(preview: Bool = false) {
         guard !isScanning, !isCleaning else { return }
         let items = selectedItems
         guard !items.isEmpty else { return }
         phase = .cleaning
         lastReport = nil
+        progress = CleanProgress(done: 0, total: items.count, current: "", freedBytes: 0)
 
         let env = CleanerEnvironment.live()
         let fda = hasFullDiskAccess
         // A missing script makes Cleaner skip admin items ("admin script missing"); they're disabled anyway.
         let script = adminScriptURL ?? Bundle.main.bundleURL.appending(path: "Contents/Resources/clean-admin.sh")
-        let dryRun = ProcessInfo.processInfo.environment["ELEMENTS_CLEANER_DRY_RUN"] == "1"
+        let dryRun = preview || Cleaner.dryRunRequested
         let hasSnapshots = items.contains { if case .deleteSnapshot = $0.action { return true }; return false }
-        lastCleanWasDryRun = dryRun
+        lastRunWasPreview = dryRun
 
         Task.detached(priority: .userInitiated) { [self] in
             let before = Self.volumeAvailable()
@@ -148,19 +152,25 @@ final class CleanerController: ObservableObject {
             let ctx = ScanContext(env: env, hasFullDiskAccess: fda, running: RunningSet.live(),
                                   runner: ProcessRunner(timeout: 1800))
             var report = Cleaner.clean(items, ctx: ctx, rules: PathRules(env: env), admin: OsascriptAdminRunner(),
-                                       adminScript: script, dryRun: dryRun)
+                                       adminScript: script, dryRun: dryRun,
+                                       progress: { p in
+                                           // In order, on the main thread.
+                                           DispatchQueue.main.async { MainActor.assumeIsolated { self.progress = p } }
+                                       })
             // Snapshot sizes are unknown up front: credit whatever the volume gained beyond the known sizes.
             if hasSnapshots, !dryRun, let before, let after = Self.volumeAvailable(), after > before {
                 let delta = UInt64(after - before)
                 if delta > report.freedBytes { report.freedBytes = delta }
             }
-            await self.finishClean(report)
+            await self.finishClean(report, rescan: !dryRun)
         }
     }
 
-    private func finishClean(_ report: CleanReport) {
+    private func finishClean(_ report: CleanReport, rescan: Bool) {
+        progress = nil
         lastReport = report
         phase = .done(report)
+        guard rescan else { return }   // a preview changed nothing
         StatsController.shared.refreshStorage()
         startScan(keepReport: true)
     }

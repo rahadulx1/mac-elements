@@ -12,6 +12,7 @@ struct CleanerPage: View {
             VStack(alignment: .leading, spacing: 10) {
                 header
                 if !c.hasFullDiskAccess && !ScreenshotExporter.isRunning { fullDiskAccessBanner }
+                if c.isCleaning, let p = c.progress { progressBox(p) }
                 if let r = c.lastReport { reportBox(r) }
             }
             .padding()
@@ -73,10 +74,47 @@ struct CleanerPage: View {
         .background(.yellow.opacity(0.15), in: RoundedRectangle(cornerRadius: 6))
     }
 
+    private func progressBox(_ p: CleanProgress) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text(p.waitingForPassword ? "Cleaning system items…" : "Cleaning…")
+                    .font(.subheadline.weight(.semibold))
+                Spacer()
+                Text("\(min(p.done, p.total)) of \(p.total)").monospacedDigit().foregroundStyle(.secondary)
+            }
+            ProgressView(value: Double(min(p.done, p.total)), total: Double(max(p.total, 1)))
+            HStack {
+                if p.waitingForPassword {
+                    Text("Enter your password in the macOS prompt to continue.")
+                } else if !p.current.isEmpty {
+                    Text(p.current).lineLimit(1).truncationMode(.middle)
+                }
+                Spacer()
+                Text("Freed \(Self.format(p.freedBytes))").monospacedDigit()
+            }
+            .font(.caption).foregroundStyle(.secondary)
+        }
+        .padding(8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.blue.opacity(0.08), in: RoundedRectangle(cornerRadius: 6))
+    }
+
     private func reportBox(_ r: CleanReport) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            if c.lastCleanWasDryRun {
-                Text("Dry run: nothing was deleted (see the console).").font(.subheadline.weight(.semibold))
+            if c.lastRunWasPreview {
+                Text("Preview: \(Self.format(r.previewBytes)) would be removed. Nothing was deleted.")
+                    .font(.subheadline.weight(.semibold))
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 2) {
+                        ForEach(Array(r.preview.enumerated()), id: \.offset) { _, line in
+                            Text(line).font(.caption.monospaced()).foregroundStyle(.secondary)
+                                .lineLimit(1).truncationMode(.middle)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .textSelection(.enabled)
+                        }
+                    }
+                }
+                .frame(maxHeight: 140)
             } else {
                 Text("Freed \(Self.format(r.freedBytes))").font(.subheadline.weight(.semibold))
             }
@@ -120,6 +158,9 @@ struct CleanerPage: View {
                 Text("Selected: \(Self.format(c.selectedBytes))")
             }
             Spacer()
+            Button("Preview") { c.clean(preview: true) }
+                .help("List what Clean would remove, without deleting anything")
+                .disabled(c.isScanning || c.isCleaning || c.selectedItems.isEmpty)
             Button("Clean") { confirmClean.value = true }
                 .keyboardShortcut(.defaultAction)
                 .disabled(c.isScanning || c.isCleaning || c.selectedItems.isEmpty)
@@ -131,7 +172,6 @@ struct CleanerPage: View {
     private var confirmMessage: String {
         var s = "Caches and logs are deleted permanently."
         if c.selectionNeedsAdmin { s += " macOS will ask for your password." }
-        if ProcessInfo.processInfo.environment["ELEMENTS_CLEANER_DRY_RUN"] == "1" { s += " (Dry run: nothing will be deleted.)" }
         return s
     }
 

@@ -108,6 +108,11 @@ private func runAdminScript(_ manifest: String, bashFlags: [String] = [], extraE
             exists(h.base / "pwned"), read(findLog), rm.path)
 }
 
+final class ProgressLog: @unchecked Sendable {
+    var events: [CleanProgress] = []
+    func record(_ p: CleanProgress) { events.append(p) }
+}
+
 func deleterTests() {
     test("deletesSelectedUserItems") {
         let s = Setup(); defer { s.h.cleanup() }
@@ -344,6 +349,34 @@ func deleterTests() {
         expectEqual(manifestFiles(in: s.h.tmp), [])
         expectEqual(r.freedBytes, 0)
         expect(r.skipped.isEmpty, "\(r.skipped)")
+        // The preview lists every action, so the app can show it without a console.
+        expectEqual(r.preview, [
+            "Remove \(u.path)",
+            "Move to Trash \(left.path)",
+            "Run sh -c true",
+            "Remove (admin) \(String(cString: realpath(p.path, nil)!))",
+        ])
+        expectEqual(r.previewBytes, 40)
+    }
+    test("progressReportsEachItemInOrder") {
+        let s = Setup(); defer { s.h.cleanup() }
+        let a = s.h.file("Library/Caches/com.vendor.a/blob", bytes: 10).deletingLastPathComponent()
+        let b = s.h.file("Library/Caches/com.vendor.b/blob", bytes: 10).deletingLastPathComponent()
+        let p = s.h.dir("Library/Caches/com.v.x", in: s.h.root)
+        let items = [
+            CleanItem(category: .userCaches, title: "A", paths: [a], action: .deleteContents, size: 10),
+            CleanItem(category: .userCaches, title: "B", paths: [b], action: .deleteContents, size: 20),
+            CleanItem(category: .systemCaches, title: "S", paths: [p], action: .deleteContents, size: 5, needsAdmin: true),
+        ]
+        let log = ProgressLog()
+        let r = Cleaner.clean(items, ctx: s.ctx, rules: s.rules, admin: FakeAdmin(), adminScript: s.script,
+                              dryRun: false, progress: log.record)
+        expectEqual(log.events.map(\.current), ["A", "B", "System items (admin)", ""])
+        expectEqual(log.events.map(\.done), [0, 1, 2, 3])
+        expect(log.events.allSatisfy { $0.total == 3 })
+        expectEqual(log.events.last?.freedBytes, 35)
+        expectEqual(log.events.map(\.waitingForPassword), [false, false, true, false])
+        expectEqual(r.freedBytes, 35)
     }
     test("osascriptArgumentsPassPathsAsArgv") {
         let args = OsascriptAdminRunner.arguments(scriptPath: "/A pp/it's.sh", manifestPath: "/t/m \"x\".txt")
