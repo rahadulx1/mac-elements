@@ -11,12 +11,17 @@ public struct RunningSet: Sendable {
         self.processNames = processNames
     }
 
-    /// Bundle ids compare case-insensitively; process names exactly. No owner is never running.
+    /// Bundle ids compare case-insensitively and match helpers both ways: equal, or one a prefix
+    /// of the other at a "." boundary (`com.foo.app` ↔ `com.foo.app.helper`). Process names exactly.
+    /// No owner is never running.
     public func isRunning(_ owner: Owner?) -> Bool {
         switch owner {
         case .bundleID(let id)?:
             let lower = id.lowercased()
-            return bundleIDs.contains { $0.lowercased() == lower }
+            return bundleIDs.contains { running in
+                let r = running.lowercased()
+                return r == lower || r.hasPrefix(lower + ".") || lower.hasPrefix(r + ".")
+            }
         case .process(let name)?:
             return processNames.contains(name)
         case nil:
@@ -56,7 +61,7 @@ public enum Ownership {
         "Code": .bundleID("com.microsoft.VSCode"),
         "Slack": .bundleID("com.tinyspeck.slackmacgap"),
         "Homebrew": .process("brew"),
-        ".npm": .process("npm"),
+        ".npm": .process("node"),
         ".cargo": .process("cargo"),
         ".gradle": .process("java"),
         "Arc": .bundleID("company.thebrowser.Browser"),
@@ -86,14 +91,15 @@ public enum Ownership {
         Dictionary(uniqueKeysWithValues: ownerMap.map { ($0.key.lowercased(), $0.value) })
     private static let maxKeyDepth = ownerMap.keys.map { $0.split(separator: "/").count }.max() ?? 1
 
-    /// Containers/<id> and Group Containers/<team.id> → that id; a reverse-DNS first component under
-    /// a category root → that id; otherwise the longest `ownerMap` key that prefixes the path below
+    /// Containers/<id> and Group Containers/<team.id> → that id; anything below `~/Library/Developer`
+    /// → Xcode; a reverse-DNS first component (2+ components) under a category root → that id; otherwise the longest `ownerMap` key that prefixes the path below
     /// the category root. nil when nothing identifies an owner.
     public static func owner(forPath url: URL, env: CleanerEnvironment) -> Owner? {
         let target = components(url)
         for home in bases(env.home) {
             guard let rel = below(home, target) else { continue }
             if rel.count >= 3, rel[0] == "Library", rel[1] == "Containers" { return .bundleID(rel[2]) }
+            if rel.count >= 3, rel[0] == "Library", rel[1] == "Developer" { return .bundleID(xcodeBundleID) }
             if rel.count >= 3, rel[0] == "Library", rel[1] == "Group Containers" {
                 let id = stripContainerPrefix(rel[2])
                 return id.contains(".") ? .bundleID(id) : nil
@@ -111,6 +117,9 @@ public enum Ownership {
         return nil
     }
 
+    /// Owner of everything under `~/Library/Developer` (DerivedData, CoreSimulator, Xcode/*).
+    static let xcodeBundleID = "com.apple.dt.Xcode"
+
     /// Category roots under the home folder whose first child is named after its owner.
     private static let homeRoots: [[String]] = [
         "Caches", "Application Support", "Saved Application State", "HTTPStorages", "WebKit",
@@ -119,7 +128,7 @@ public enum Ownership {
 
     private static func owner(belowRoot sub: [String]) -> Owner? {
         guard let first = sub.first else { return nil }
-        if let id = normalizeBundleName(first) { return .bundleID(id) }
+        if let id = normalizeBundleName(first, minComponents: 2) { return .bundleID(id) }
         if first.lowercased() == "jetbrains", sub.count >= 2 {
             let product = String(sub[1].prefix { !$0.isNumber }).lowercased()
             if let name = jetBrainsProcesses[product] { return .process(name) }

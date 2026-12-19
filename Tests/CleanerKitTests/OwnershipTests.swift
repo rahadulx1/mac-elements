@@ -28,11 +28,38 @@ func ownershipTests() {
                     .bundleID("com.google.Chrome"))
         expectEqual(Ownership.owner(forPath: s/"Slack/Cache", env: h.env), .bundleID("com.tinyspeck.slackmacgap"))
         expectEqual(Ownership.owner(forPath: c/"Homebrew/downloads", env: h.env), .process("brew"))
-        expectEqual(Ownership.owner(forPath: h.home/".npm/_cacache/x", env: h.env), .process("npm"))
+        expectEqual(Ownership.owner(forPath: h.home/".npm/_cacache/x", env: h.env), .process("node"))
         expectEqual(Ownership.owner(forPath: h.home/".gradle/caches/x", env: h.env), .process("java"))
         expectEqual(Ownership.owner(forPath: c/"JetBrains/IntelliJIdea2024.1", env: h.env), .process("idea"))
         expectEqual(Ownership.owner(forPath: c/"firefox/Profiles/a/cache2", env: h.env),
                     .bundleID("org.mozilla.firefox"))
+    }
+    test("ownerFromTwoComponentIDs") {
+        let h = FakeHome(); defer { h.cleanup() }
+        let c = h.home/"Library/Caches", s = h.home/"Library/Application Support"
+        expectEqual(Ownership.owner(forPath: c/"md.obsidian", env: h.env), .bundleID("md.obsidian"))
+        expectEqual(Ownership.owner(forPath: s/"notion.id/Cache/x", env: h.env), .bundleID("notion.id"))
+        expectEqual(Ownership.owner(forPath: h.home/"Library/Saved Application State/md.obsidian.savedState",
+                                    env: h.env), .bundleID("md.obsidian"))
+        // Leftover matching keeps its 3-component rule.
+        expectEqual(normalizeBundleName("md.obsidian"), nil)
+    }
+    test("developerFolderOwnedByXcode") {
+        let h = FakeHome(); defer { h.cleanup() }
+        let d = h.home/"Library/Developer"
+        for rel in ["Xcode/DerivedData/App-abc", "Xcode/Archives/2026-12-01", "Xcode/iOS DeviceSupport/18.2",
+                    "CoreSimulator/Caches/dyld", "CoreSimulator/Devices/UDID"] {
+            expectEqual(Ownership.owner(forPath: d/rel, env: h.env), .bundleID("com.apple.dt.Xcode"))
+        }
+    }
+    test("runningMatchesHelpersAndShortIDs") {
+        let r = RunningSet(bundleIDs: ["com.foo.App", "md.obsidian.helper"])
+        expect(r.isRunning(.bundleID("com.foo.app.helper")), "owner is a helper of a running app")
+        expect(r.isRunning(.bundleID("COM.FOO")), "short id of a running app")
+        expect(r.isRunning(.bundleID("md.obsidian")), "running helper of the owner")
+        expect(!r.isRunning(.bundleID("com.foo.apple")), "not at a dot boundary")
+        expect(!r.isRunning(.bundleID("com.fo")))
+        expect(!r.isRunning(.bundleID("org.other.app")))
     }
     test("unknownOwnerIsNil") {
         let h = FakeHome(); defer { h.cleanup() }

@@ -2,15 +2,16 @@ import Foundation
 
 /// The bundle id an entry name stands for: strips a leading `TEAMID.` (10 uppercase alphanumerics),
 /// a leading `group.`, and a trailing `.plist` / `.savedState` / `.binarycookies`. nil unless the
-/// rest is reverse-DNS with at least 3 components.
-public func normalizeBundleName(_ name: String) -> String? {
+/// rest is reverse-DNS with at least `minComponents` components (3 for leftover matching; ownership
+/// also accepts 2, e.g. `md.obsidian`).
+public func normalizeBundleName(_ name: String, minComponents: Int = 3) -> String? {
     var s = stripContainerPrefix(name)
     for suffix in [".plist", ".savedstate", ".binarycookies"] where s.lowercased().hasSuffix(suffix) {
         s = String(s.dropLast(suffix.count))
         break
     }
     let comps = s.split(separator: ".", omittingEmptySubsequences: false)
-    guard comps.count >= 3, comps[0].first?.isLetter == true,
+    guard comps.count >= max(2, minComponents), comps[0].first?.isLetter == true,
           comps.allSatisfy({ !$0.isEmpty && $0.allSatisfy(isBundleIDCharacter) })
     else { return nil }
     return s
