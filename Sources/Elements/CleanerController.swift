@@ -28,6 +28,10 @@ final class CleanerController: ObservableObject {
     @Published private(set) var lastRunWasPreview = false
     /// Live progress while cleaning; nil otherwise.
     @Published private(set) var progress: CleanProgress?
+    /// Menu bar quick clean: Clean was clicked and a scan is running or done; the next click deletes.
+    @Published private(set) var quickArmed = false
+    /// Passwordless cleaning is set up and current (checked off the main thread).
+    @Published private(set) var passwordlessReady = false
 
     /// Bumped on every scan and on cancel; results from an older scan are dropped.
     private var generation = 0
@@ -35,9 +39,50 @@ final class CleanerController: ObservableObject {
 
     /// `clean-admin.sh` inside the app bundle; nil when running from `swift run`.
     let adminScriptURL = Bundle.main.url(forResource: "clean-admin", withExtension: "sh")
+    /// One-time passwordless setup script inside the app bundle.
+    let installerURL = Bundle.main.url(forResource: "install-admin-helper", withExtension: "sh")
 
     private init() {
         hasFullDiskAccess = Scanner.fullDiskAccessGranted(home: FileManager.default.homeDirectoryForCurrentUser)
+        refreshPasswordless()
+    }
+
+    // MARK: - Passwordless cleaning
+
+    func refreshPasswordless() {
+        guard let script = adminScriptURL else { passwordlessReady = false; return }
+        Task.detached(priority: .utility) { [self] in
+            let ready = AdminHelper.isCurrent(bundledScript: script)
+            await MainActor.run { self.passwordlessReady = ready }
+        }
+    }
+
+    /// Removes the passwordless setup (asks for the password once).
+    func removePasswordless() {
+        guard let installer = installerURL else { return }
+        Task.detached(priority: .userInitiated) { [self] in
+            _ = AdminHelper.uninstall(installer: installer)
+            await MainActor.run { self.refreshPasswordless() }
+        }
+    }
+
+    // MARK: - Menu bar quick clean
+
+    /// First click: scan everything (default selection). Second click, once the scan is done: clean.
+    func quickClean() {
+        guard !isScanning, !isCleaning else { return }
+        if quickArmed {
+            quickArmed = false
+            clean()
+        } else {
+            quickArmed = true
+            scan()
+        }
+    }
+
+    func cancelQuickClean() {
+        quickArmed = false
+        if isScanning { cancelScan() }
     }
 
     var isScanning: Bool { if case .scanning = phase { return true }; return false }
@@ -142,6 +187,7 @@ final class CleanerController: ObservableObject {
         let fda = hasFullDiskAccess
         // A missing script makes Cleaner skip admin items ("admin script missing"); they're disabled anyway.
         let script = adminScriptURL ?? Bundle.main.bundleURL.appending(path: "Contents/Resources/clean-admin.sh")
+        let installer = installerURL
         let dryRun = preview || Cleaner.dryRunRequested
         let hasSnapshots = items.contains { if case .deleteSnapshot = $0.action { return true }; return false }
         lastRunWasPreview = dryRun
@@ -151,7 +197,9 @@ final class CleanerController: ObservableObject {
             // Fresh running check at clean time, not the scan-time one.
             let ctx = ScanContext(env: env, hasFullDiskAccess: fda, running: RunningSet.live(),
                                   runner: ProcessRunner(timeout: 1800))
-            var report = Cleaner.clean(items, ctx: ctx, rules: PathRules(env: env), admin: OsascriptAdminRunner(),
+            let admin: AdminRunner = installer.map { HelperAdminRunner(bundledScript: script, installer: $0) }
+                ?? OsascriptAdminRunner()
+            var report = Cleaner.clean(items, ctx: ctx, rules: PathRules(env: env), admin: admin,
                                        adminScript: script, dryRun: dryRun,
                                        progress: { p in
                                            // In order, on the main thread.
@@ -171,6 +219,7 @@ final class CleanerController: ObservableObject {
         lastReport = report
         phase = .done(report)
         guard rescan else { return }   // a preview changed nothing
+        refreshPasswordless()
         StatsController.shared.refreshStorage()
         startScan(keepReport: true)
     }

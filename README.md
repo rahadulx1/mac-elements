@@ -33,7 +33,7 @@ To check the download, compare `shasum -a 256 Elements-1.0.0.zip` with the `.sha
 
 ## Using it
 
-Click the menu bar icon for a small panel: key remapping on/off, mouse lights on/off, Launch at login, and the live **System** stats. Tick a stat to show it in the menu bar.
+Click the menu bar icon for a small panel: key remapping on/off, mouse lights on/off, Launch at login, and the live **System** stats. Tick a stat to show it in the menu bar. **Clean** under the stats scans every category and shows the total; click **Delete …** to clean what the Cleaner page ticks by default, with progress in the panel.
 
 <p align="center">
   <img src="docs/images/menu-panel.png" alt="Menu bar panel with system stats" width="290">
@@ -65,7 +65,7 @@ Click **Scan**. It walks every category in the background and shows the size of 
 
 Categories: user caches, logs and crash reports, developer junk (Xcode, simulators, package caches, Homebrew, Docker dangling images and build cache), browser caches, Mail and Messages caches, system caches and logs, macOS installers and updates, Time Machine local snapshots, the Trash, and leftovers from removed apps.
 
-- **One password prompt.** Items in shared system locations need admin rights. If any are ticked, macOS asks for your password once for the whole clean. If you cancel, everything else is still cleaned and the admin items are reported as skipped. The admin step only deletes items directly inside `/Library/Caches`, `/Library/Logs`, `/private/var/log` (rotated logs only), `/private/var/log/asl`, `/Library/Updates` and `Install macOS *.app` in `/Applications`, plus Time Machine local snapshots through `tmutil`. Anything else is rejected.
+- **Password once, then never again.** Items in shared system locations need admin rights. The first clean that includes any asks for your password once, and in the same step sets up passwordless cleaning: a root-owned copy of the cleanup script in `/Library/PrivilegedHelperTools` plus a rule in `/etc/sudoers.d/com.local.elements` that lets your account run only that script without a password. Later cleans don't ask. Time Machine local snapshots always ask, so nothing can delete your local backups silently. **General, Passwordless cleaning, Remove** undoes the setup. Note that any program running as you can also run that script without a password; it can still only delete the junk locations below. If you cancel, everything else is still cleaned and the admin items are reported as skipped. The admin step only deletes items directly inside `/Library/Caches`, `/Library/Logs`, `/private/var/log` (rotated logs only), `/private/var/log/asl`, `/Library/Updates` and `Install macOS *.app` in `/Applications`, plus Time Machine local snapshots through `tmutil`. Anything else is rejected.
 - **Caches and logs are deleted permanently.** Leftovers from removed apps are only moved to the Trash, and the whole category is unchecked by default because matching them is a guess. Xcode archives, the Maven repository, simulator runtimes and installers are also unchecked by default.
 - **Running apps are skipped.** If the app that owns a cache is open, its items are skipped. Quit the app and clean again.
 - **Full Disk Access is optional.** Without it the Cleaner doesn't open other apps' containers, so Mail, Safari, app container caches and the Trash listing show as unavailable. The page has an **Open Settings** button.

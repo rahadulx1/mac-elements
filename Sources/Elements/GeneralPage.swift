@@ -30,6 +30,9 @@ struct GeneralPage: View {
                     }
                 }
             }
+            Section("Cleaner") {
+                CleanerAccessRow(c: CleanerController.shared)
+            }
             Section("About") {
                 Text("Elements \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev")")
                     .foregroundStyle(.secondary)
@@ -61,5 +64,28 @@ struct GeneralPage: View {
                 Button("Open Settings") { NSWorkspace.shared.open(URL(string: url)!) }
             }
         }
+    }
+}
+
+private struct CleanerAccessRow: View {
+    @ObservedObject var c: CleanerController
+
+    var body: some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Passwordless cleaning")
+                Text(c.passwordlessReady
+                     ? "Set up. Cleaning system caches and logs needs no password; Time Machine snapshots still ask."
+                     : "Set up the first time a clean needs your password.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer()
+            if c.passwordlessReady {
+                Button("Remove") { c.removePasswordless() }
+            } else {
+                Label("Not set up", systemImage: "lock").foregroundStyle(.secondary)
+            }
+        }
+        .onAppear { c.refreshPasswordless() }
     }
 }

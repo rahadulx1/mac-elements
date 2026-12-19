@@ -418,6 +418,15 @@ func deleterTests() {
         expectEqual(r.tmutil, "deletelocalsnapshots\n2026-12-01-101010\n")
         expectEqual(r.stderr, "")
     }
+    test("adminScriptRefusesSnapshotsWhenRunPasswordlessViaSudo") {
+        // Under sudo (the passwordless helper) Time Machine snapshots always need the password route.
+        guard let r = runAdminScript("rm\t/Library/Caches/com.vendor.y\nsnapshot\t2026-12-01-101010\n",
+                                     extraEnv: { _ in ["SUDO_UID": "501"] }) else { return }
+        expectEqual(r.status, 0)
+        expectEqual(r.rm, "-rfx\n--\n/Library/Caches/com.vendor.y\n")
+        expectEqual(r.tmutil, "")
+        expect(r.stderr.contains("rejected: snapshot\t2026-12-01-101010\n"), r.stderr)
+    }
     test("adminScriptEmptiesRootOwnedFoldersInsteadOfRemovingThem") {
         // A real root-owned folder one level below an admin prefix is emptied, never removed.
         let dir = "/Library/Logs/DiagnosticReports"

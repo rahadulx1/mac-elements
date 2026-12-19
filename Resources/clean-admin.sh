@@ -1,6 +1,8 @@
-#!/bin/bash
-# Elements admin-side remover. Run as root by the Cleaner via one osascript
-# "with administrator privileges" call:  /bin/bash -p clean-admin.sh <manifest>
+#!/bin/bash -p
+# Elements admin-side remover. Run as root by the Cleaner, either via one osascript
+# "with administrator privileges" call (/bin/bash -p clean-admin.sh <manifest>), or, once the
+# one-time setup is done, passwordless via sudo as the root-owned copy in /Library/PrivilegedHelperTools.
+# Under sudo (SUDO_UID set) Time Machine snapshots are refused: they always need the password.
 #
 # The manifest has one entry per line:  rm<TAB><absolute path>  or  snapshot<TAB><date>.
 # Every entry is re-checked here against fixed prefixes (mirrors PathRules.adminPrefixes);
@@ -122,7 +124,9 @@ while IFS=$'\t' read -r verb arg || [ -n "${verb:-}" ]; do
                 reject "$verb" "$arg"
             fi ;;
         snapshot)
-            if [[ "$arg" =~ ^[0-9][0-9-]*$ ]]; then
+            if [ -n "${SUDO_UID-}" ]; then
+                reject "$verb" "$arg"   # passwordless route: local backups need the password
+            elif [[ "$arg" =~ ^[0-9][0-9-]*$ ]]; then
                 "$TMUTIL" deletelocalsnapshots "$arg"
             else
                 reject "$verb" "$arg"

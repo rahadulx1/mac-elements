@@ -22,6 +22,8 @@ cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 # The Cleaner's fixed admin-side remover (run as root via osascript). Copied before codesign.
 cp Resources/clean-admin.sh "$APP/Contents/Resources/clean-admin.sh"
 chmod 755 "$APP/Contents/Resources/clean-admin.sh"
+cp Resources/install-admin-helper.sh "$APP/Contents/Resources/install-admin-helper.sh"
+chmod 755 "$APP/Contents/Resources/install-admin-helper.sh"
 
 # A stable local identity keeps macOS permissions (Accessibility, Input Monitoring) across rebuilds;
 # ad-hoc signing makes macOS treat every build as a different app, so stale permission entries stop working.

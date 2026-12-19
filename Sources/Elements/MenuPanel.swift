@@ -6,6 +6,7 @@ struct MenuPanel: View {
     @ObservedObject private var lights = LightingController.shared
     @ObservedObject private var login = LaunchAtLogin.shared
     @ObservedObject private var stats = StatsController.shared
+    @ObservedObject private var cleaner = CleanerController.shared
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -24,6 +25,7 @@ struct MenuPanel: View {
                 }
             }
             Text("Checked items show in the menu bar with their icon.").font(.caption2).foregroundStyle(.secondary)
+            QuickCleanRow(c: cleaner)
             Divider()
             Toggle("Launch at login", isOn: $login.isEnabled)
             HStack {
@@ -91,5 +93,56 @@ struct MenuBarLabel: View {
         guard let image = renderer.nsImage else { return nil }
         image.isTemplate = true
         return image
+    }
+}
+
+/// Menu bar quick clean: Clean → scan every category (default selection) → "Delete X" → clean, with progress.
+private struct QuickCleanRow: View {
+    @ObservedObject var c: CleanerController
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                status.font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                Spacer()
+                if c.quickArmed && !c.isCleaning {
+                    Button("Cancel") { c.cancelQuickClean() }
+                }
+                button
+            }
+            if c.isCleaning, let p = c.progress {
+                ProgressView(value: Double(min(p.done, p.total)), total: Double(max(p.total, 1)))
+            }
+        }
+    }
+
+    @ViewBuilder private var button: some View {
+        if c.isCleaning {
+            ProgressView().controlSize(.small)
+        } else if c.quickArmed && !c.isScanning {
+            Button("Delete \(CleanerPage.format(c.selectedBytes))") { c.quickClean() }
+                .keyboardShortcut(.defaultAction)
+                .disabled(c.selectedItems.isEmpty)
+        } else {
+            Button("Clean") { c.quickClean() }.disabled(c.isScanning)
+        }
+    }
+
+    @ViewBuilder private var status: some View {
+        if c.isScanning {
+            Text("Scanning for junk…")
+        } else if c.isCleaning, let p = c.progress {
+            if p.waitingForPassword {
+                Text("Cleaning system items…")
+            } else {
+                Text("Cleaning \(min(p.done + 1, p.total)) of \(p.total) · Freed \(CleanerPage.format(p.freedBytes))")
+            }
+        } else if c.quickArmed {
+            Text(c.selectedItems.isEmpty ? "Nothing to clean" : "\(c.selectedItems.count) items found")
+        } else if let r = c.lastReport, !c.lastRunWasPreview {
+            Text("Freed \(CleanerPage.format(r.freedBytes))" + (r.skipped.isEmpty ? "" : " · \(r.skipped.count) skipped"))
+        } else {
+            Text("Junk cleaner")
+        }
     }
 }

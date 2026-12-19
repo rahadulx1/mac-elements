@@ -69,6 +69,18 @@ public struct OsascriptAdminRunner: AdminRunner {
          scriptPath, manifestPath]
     }
 
+    /// Same prompt, but first runs the one-time setup (`installer install <script> <user>`) so later
+    /// cleans need no password. Everything still travels as argv.
+    public static func arguments(scriptPath: String, manifestPath: String, installerPath: String, user: String) -> [String] {
+        ["-e", "on run argv",
+         "-e", "do shell script \"/bin/bash -p \" & quoted form of item 3 of argv & \" install \" & quoted form of item 1 of argv & \" \" & quoted form of item 4 of argv & \"; /bin/bash -p \" & quoted form of item 1 of argv & \" \" & quoted form of item 2 of argv with administrator privileges",
+         "-e", "end run",
+         scriptPath, manifestPath, installerPath, user]
+    }
+
+    /// Runs osascript with the given arguments (see `run`).
+    public func run(arguments: [String]) -> AdminResult { runOsascript(arguments) }
+
     /// osascript status + stderr → result. -128 is "User canceled".
     public static func interpret(status: Int32, stderr: String) -> AdminResult {
         if status == 0 { return .ok }
@@ -78,9 +90,13 @@ public struct OsascriptAdminRunner: AdminRunner {
     }
 
     public func run(scriptPath: String, manifestPath: String) -> AdminResult {
+        runOsascript(Self.arguments(scriptPath: scriptPath, manifestPath: manifestPath))
+    }
+
+    private func runOsascript(_ arguments: [String]) -> AdminResult {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
-        p.arguments = Self.arguments(scriptPath: scriptPath, manifestPath: manifestPath)
+        p.arguments = arguments
         // `do shell script` hands this environment to the root shell: pass nothing but a fixed PATH
         // (no exported functions, BASH_ENV, SHELLOPTS, PS4, …). `bash -p` ignores those too.
         p.environment = Self.environment

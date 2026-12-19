@@ -7,6 +7,7 @@ ownershipTests()
 leftoverTests()
 toolItemsTests()
 deleterTests()
+adminHelperTests()
 internalTests()
 
 if failures > 0 {
