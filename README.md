@@ -63,7 +63,17 @@ Key remaps apply to every non-Apple keyboard (any brand, USB or Bluetooth). Appl
 
 Click **Scan**. It walks every category in the background and shows the size of each (real disk space, so the numbers match what you get back). Expand a category to see its items, largest first, and untick anything you want to keep. **Clean** asks you to confirm, deletes what is ticked, then reports how much was freed and anything it skipped and why.
 
-Categories: user caches (app caches, the temp folder, command-line tool caches in `~/.cache`, Adobe media cache), logs and crash reports, developer junk (Xcode build data, SwiftUI previews, documentation cache, simulators, package caches for npm, pnpm, Yarn, Bun, pip, Conda, Cargo, Go, Gradle, CocoaPods and more, the Android build cache, Homebrew, Docker dangling images and build cache), browser caches, Mail and Messages caches, old installers (disk images and packages in Downloads, iPhone and iPad firmware, and `Install macOS` apps you own), the Trash, and leftovers from removed apps.
+Categories, each cache one named row:
+
+- **User caches**: app caches, the temp folder, other command-line tool caches in `~/.cache`, Adobe media cache.
+- **Logs & crash reports**.
+- **Homebrew**: the Homebrew cache and old installed versions (`brew cleanup`).
+- **Node.js**: npm cache, npx cache, npm logs, the pnpm store (`pnpm store prune` when pnpm is installed; the whole store when it isn't), Yarn, Bun and node-gyp caches.
+- **Python**: pip, uv and Poetry caches, the Conda package cache.
+- **Xcode & simulators**: derived data, device support, archives, built products, SwiftUI previews, documentation cache, simulator caches, Playground and test devices, unavailable simulators and old simulator runtimes.
+- **Other developer caches**: Cargo, Go, Gradle, Maven, NuGet, CocoaPods, Carthage, Deno, Composer, JetBrains, the Android build cache, VS Code, Cursor and Windsurf caches, Docker dangling images and build cache.
+- **Browser caches**: Safari, Chrome, Brave, Edge, Arc, Vivaldi, Opera, Thorium, Chromium and Firefox, including Chromium's downloaded components and models.
+- **Mail & Messages caches**, **Old installers** (disk images and packages in Downloads, iPhone and iPad firmware, and `Install macOS` apps you own), the **Trash**, and **Leftovers from removed apps**.
 
 - **No password, ever.** The Cleaner only cleans files that belong to your own account: your caches, logs, developer files, Trash and so on. Homebrew, Docker, simulators, pnpm, Go and Conda are cleaned through their own commands, run as you. Anything that would need admin rights is left alone.
 - **Caches and logs are deleted permanently.** Leftovers from removed apps are only moved to the Trash, and the whole category is unchecked by default because matching them is a guess. Xcode archives, the Maven repository, older Gradle versions, NuGet packages, the Hugging Face model cache, simulator runtimes and installers are also unchecked by default. Things other cleaners offer that Elements deliberately leaves alone: app language files (removing them breaks app signatures), iPhone and iPad backups, and Android emulators.

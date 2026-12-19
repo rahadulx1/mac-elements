@@ -3,7 +3,7 @@ import CleanerKit
 
 func modelTests() {
     test("categories") {
-        expectEqual(CategoryID.allCases.count, 8)
+        expectEqual(CategoryID.allCases.count, 12)
         expectEqual(CategoryID.installers.title, "Old installers")
         let titles = CategoryID.allCases.map(\.title)
         expect(titles.allSatisfy { !$0.isEmpty })

@@ -23,7 +23,8 @@ public struct ScanContext: Sendable {
 
 /// Path-based item discovery per category (spec "Categories and exact rules").
 /// One item per top-level child of each root; every emitted path passes `PathRules.check`.
-/// Tool-based items (brew, docker, simctl, pnpm, go) are not found here.
+/// Developer caches are one named row per cache (see `devCaches`). Tool-based items (brew, docker,
+/// simctl, pnpm, go, conda) are not found here.
 public enum Catalog {
     public static let fullDiskAccessReason = "Needs Full Disk Access"
 
@@ -37,7 +38,7 @@ public enum Catalog {
         switch c {
         case .userCaches: userCaches(&b)
         case .logs: logs(&b)
-        case .developer: developer(&b)
+        case .homebrew, .nodejs, .python, .xcode, .developer: developer(&b)
         case .browsers: browsers(&b)
         case .mail: mail(&b)
         case .installers: installers(&b)
@@ -49,22 +50,17 @@ public enum Catalog {
 
     // MARK: - Claims under ~/Library/Caches
 
-    /// Ordered claim list for a child of `~/Library/Caches`: developer, then browsers, then
-    /// user caches. nil means nobody may touch it (Apple system caches, Elements' own).
+    /// Ordered claim list for a child of `~/Library/Caches`: a developer category, then browsers,
+    /// then user caches. nil means nobody may touch it (Apple system caches, Elements' own).
     static func claimant(ofCachesChild name: String, ownBundleID: String, root: URL) -> CategoryID? {
-        let n = name.lowercased()
-        if developerCacheDirs.contains(n) || n.hasPrefix("com.apple.dt.") { return .developer }
-        if browserCacheDirs.contains(n) { return .browsers }
+        if let dev = devCategory(for: "Library/Caches/\(name)") { return dev }
+        if browserCacheDirs.contains(name.lowercased()) { return .browsers }
         return isUserCacheAllowed(name, ownBundleID: ownBundleID, root: root) ? .userCaches : nil
     }
 
-    static let developerCacheDirs: Set<String> = [
-        "homebrew", "yarn", "pip", "go-build", "cocoapods", "org.carthage.carthagekit", "deno",
-        "composer", "jetbrains",
-    ]
     static let browserCacheDirs: Set<String> = [
         "com.apple.safari", "google", "bravesoftware", "microsoft edge", "com.microsoft.edgemac", "arc",
-        "company.thebrowser.browser", "vivaldi", "com.operasoftware.opera", "firefox",
+        "company.thebrowser.browser", "vivaldi", "com.operasoftware.opera", "firefox", "thorium", "chromium",
     ]
     /// Apple app caches that are safe to rebuild (spec). `com.apple.iWork.*` by prefix.
     static let appleAllowlist: Set<String> = [
@@ -109,16 +105,17 @@ public enum Catalog {
 
     // MARK: - Application Support caches (rule E)
 
-    /// Application Support folders whose cache dirs belong to Browser caches / Developer junk.
+    /// Application Support folders whose cache dirs belong to Browser caches (developer apps such as
+    /// VS Code come from `devCategory(for:)`).
     static let browserAppDirs: Set<String> = [
         "google", "bravesoftware", "microsoft edge", "arc", "vivaldi", "com.operasoftware.opera",
+        "thorium", "chromium",
     ]
-    static let devAppDirs: Set<String> = ["code", "cursor", "windsurf"]
 
     private static func electronCategory(ofApp name: String, root: URL) -> CategoryID? {
         let n = name.lowercased()
         if browserAppDirs.contains(n) { return .browsers }
-        if devAppDirs.contains(n) { return .developer }
+        if let dev = devCategory(for: "Library/Application Support/\(name)") { return dev }
         if n.hasPrefix("com.apple") || isAppleName(name, root: root) { return nil }
         return .userCaches
     }
@@ -136,7 +133,7 @@ public enum Catalog {
                 guard isRealDir(dir) else { return }
                 for name in names {
                     let u = dir / name
-                    if exists(u) { b.add(u, title: "\(([app] + rel).joined(separator: "/")) — \(name)") }
+                    if exists(u) { b.add(u, title: electronTitle(app: app, rel: rel, name: name)) }
                 }
                 guard rel.count < 2 else { return }
                 for child in entries(dir) where !heads.contains(child.lowercased()) {
@@ -146,6 +143,111 @@ public enum Catalog {
             search(support / app, [])
         }
     }
+
+    /// Friendlier names for well-known browser folders ("Google/Chrome" → "Google Chrome").
+    static let appDisplayNames: [String: String] = [
+        "google/chrome": "Google Chrome", "google/chrome beta": "Google Chrome Beta",
+        "google/chrome canary": "Google Chrome Canary", "bravesoftware/brave-browser": "Brave",
+        "arc/user data": "Arc",
+    ]
+    /// Chromium's downloaded components and models (re-fetched when needed).
+    static let electronNameTitles: [String: String] = [
+        "component_crx_cache": "component downloads", "extensions_crx_cache": "extension downloads",
+        "optimization_guide_model_store": "AI model downloads",
+    ]
+
+    /// "Google Chrome/Profile 1 — Code Cache", "Google Chrome — component downloads", "Slack — Cache".
+    static func electronTitle(app: String, rel: [String], name: String) -> String {
+        var parts = [app] + rel
+        if parts.count >= 2, let display = appDisplayNames[parts.prefix(2).joined(separator: "/").lowercased()] {
+            parts = [display] + parts.dropFirst(2)
+        }
+        return "\(parts.joined(separator: "/")) — \(electronNameTitles[name] ?? name)"
+    }
+
+    // MARK: - Developer classification
+
+    /// Home-relative path prefixes (component-wise, case-insensitive) and their developer category.
+    /// The single place that decides which developer category a cache, tool or app folder belongs to.
+    static let devCategoryPrefixes: [(path: String, category: CategoryID)] = [
+        ("Library/Caches/Homebrew", .homebrew),
+        (".npm", .nodejs), ("Library/pnpm", .nodejs), (".local/share/pnpm", .nodejs),
+        ("Library/Caches/Yarn", .nodejs), (".bun", .nodejs), ("Library/Caches/node-gyp", .nodejs),
+        (".cache/node", .nodejs), (".cache/yarn", .nodejs), (".cache/pnpm", .nodejs),
+        ("Library/Caches/pip", .python), (".cache/pip", .python), (".cache/uv", .python),
+        ("Library/Caches/pypoetry", .python), (".conda", .python), ("miniconda3", .python),
+        ("anaconda3", .python), ("miniforge3", .python),
+        ("Library/Developer", .xcode),
+        (".cargo", .developer), ("go", .developer), ("Library/Caches/go-build", .developer),
+        (".gradle", .developer), (".m2", .developer), (".nuget", .developer), (".android", .developer),
+        (".composer", .developer), (".docker", .developer), ("Library/Caches/CocoaPods", .developer),
+        ("Library/Caches/org.carthage.CarthageKit", .developer), ("Library/Caches/deno", .developer),
+        ("Library/Caches/composer", .developer), ("Library/Caches/JetBrains", .developer),
+        ("Library/Application Support/Code", .developer), ("Library/Application Support/Cursor", .developer),
+        ("Library/Application Support/Windsurf", .developer),
+    ]
+    private static let devPrefixComponents: [([String], CategoryID)] = devCategoryPrefixes.map {
+        ($0.path.lowercased().split(separator: "/").map(String.init), $0.category)
+    }
+
+    /// The developer category of a home-relative path, or nil when it isn't a developer cache.
+    /// `~/Library/Caches/com.apple.dt.*` is Xcode's.
+    static func devCategory(for rel: String) -> CategoryID? {
+        let comps = rel.lowercased().split(separator: "/").map(String.init)
+        if comps.count >= 3, comps[0] == "library", comps[1] == "caches", comps[2].hasPrefix("com.apple.dt.") {
+            return .xcode
+        }
+        for (prefix, cat) in devPrefixComponents where comps.count >= prefix.count && Array(comps.prefix(prefix.count)) == prefix {
+            return cat
+        }
+        return nil
+    }
+
+    /// A folder whose children are cleaned together as one named row.
+    struct DevCache { var rel: String; var title: String; var defaultSelected = true }
+
+    /// Each row's category comes from `devCategory(for: rel)`.
+    static let devCaches: [DevCache] = [
+        DevCache(rel: "Library/Developer/Xcode/DerivedData", title: "Derived data"),
+        DevCache(rel: "Library/Developer/Xcode/iOS DeviceSupport", title: "iOS device support"),
+        DevCache(rel: "Library/Developer/Xcode/watchOS DeviceSupport", title: "watchOS device support"),
+        DevCache(rel: "Library/Developer/Xcode/tvOS DeviceSupport", title: "tvOS device support"),
+        DevCache(rel: "Library/Developer/Xcode/visionOS DeviceSupport", title: "visionOS device support"),
+        DevCache(rel: "Library/Developer/Xcode/Products", title: "Xcode built products"),
+        DevCache(rel: "Library/Developer/Xcode/Archives", title: "Xcode archives", defaultSelected: false),
+        DevCache(rel: "Library/Developer/Xcode/UserData/Previews", title: "SwiftUI previews"),
+        DevCache(rel: "Library/Developer/Xcode/DocumentationCache", title: "Xcode documentation cache"),
+        DevCache(rel: "Library/Developer/CoreSimulator/Caches", title: "Simulator caches"),
+        DevCache(rel: "Library/Developer/XCPGDevices", title: "Playground devices"),
+        DevCache(rel: "Library/Developer/XCTestDevices", title: "Test devices"),
+        DevCache(rel: ".npm/_cacache", title: "npm cache"),
+        DevCache(rel: ".npm/_npx", title: "npx cache"),
+        DevCache(rel: ".npm/_logs", title: "npm logs"),
+        DevCache(rel: ".bun/install/cache", title: "Bun cache"),
+        DevCache(rel: ".cargo/registry/cache", title: "Cargo registry cache"),
+        DevCache(rel: ".cargo/registry/src", title: "Cargo registry sources"),
+        DevCache(rel: ".cargo/git/checkouts", title: "Cargo git checkouts"),
+        DevCache(rel: ".gradle/caches", title: "Gradle cache"),
+        // Older Gradle versions, Maven and NuGet packages re-download when needed: unchecked.
+        DevCache(rel: ".gradle/wrapper/dists", title: "Older Gradle versions", defaultSelected: false),
+        DevCache(rel: ".m2/repository", title: "Maven repository", defaultSelected: false),
+        DevCache(rel: ".nuget/packages", title: "NuGet packages", defaultSelected: false),
+        DevCache(rel: ".composer/cache", title: "Composer cache"),
+        DevCache(rel: ".android/cache", title: "Android build cache"),
+    ]
+
+    /// Titles of developer folders in `~/Library/Caches` (lowercased name); others use the name.
+    static let devCachesTitles: [String: String] = [
+        "homebrew": "Homebrew cache", "yarn": "Yarn cache", "node-gyp": "node-gyp cache", "pip": "pip cache",
+        "pypoetry": "Poetry cache", "go-build": "Go build cache", "cocoapods": "CocoaPods cache",
+        "org.carthage.carthagekit": "Carthage cache", "deno": "Deno cache", "composer": "Composer cache",
+        "com.apple.dt.xcode": "Xcode cache",
+    ]
+    /// Titles of developer folders in `~/.cache` (lowercased name).
+    static let devXDGTitles: [String: String] = [
+        "pip": "pip cache (~/.cache)", "uv": "uv cache", "node": "Node.js cache (~/.cache)",
+        "yarn": "Yarn cache (~/.cache)", "pnpm": "pnpm cache (~/.cache)",
+    ]
 
     // MARK: - Categories
 
@@ -179,7 +281,7 @@ public enum Catalog {
         electronCaches(&b)
         // ~/.cache: the XDG cache folder command-line tools use (uv, pip, Prisma, Puppeteer, …).
         // Hugging Face holds downloaded models: offered, but unchecked.
-        for name in entries(b.home / ".cache") {
+        for name in entries(b.home / ".cache") where devCategory(for: ".cache/\(name)") == nil {
             b.add(b.home / ".cache" / name, defaultSelected: !xdgUncheckedCaches.contains(name.lowercased()))
         }
         let adobe = b.home / "Library/Application Support/Adobe/Common"
@@ -257,38 +359,33 @@ public enum Catalog {
         b.addChildren(of: b.home / "Library/Application Support/CrashReporter")
     }
 
+    /// Homebrew, Node.js, Python, Xcode & simulators, Other developer caches: one named row per
+    /// cache, each placed by `devCategory(for:)`.
     private static func developer(_ b: inout Builder) {
-        let xcode = b.home / "Library/Developer/Xcode"
-        for rel in ["DerivedData", "iOS DeviceSupport", "watchOS DeviceSupport", "tvOS DeviceSupport",
-                    "visionOS DeviceSupport", "Products"] {
-            b.addChildren(of: xcode / rel)
+        let home = b.home
+        func group(_ dir: URL, _ title: String, defaultSelected: Bool = true) {
+            b.addGroup(entries(dir).map { dir / $0 }, title: title, defaultSelected: defaultSelected)
         }
-        b.addChildren(of: xcode / "Archives", defaultSelected: false)
-        b.addChildren(of: b.home / "Library/Developer/CoreSimulator/Caches")
-        for rel in [".npm/_cacache", ".cargo/registry/cache", ".cargo/registry/src", ".cargo/git/checkouts",
-                    ".gradle/caches", ".bun/install/cache", ".composer/cache"] {
-            b.addChildren(of: b.home / rel)
+        for c in devCaches where devCategory(for: c.rel) == b.category {
+            group(home / c.rel, c.title, defaultSelected: c.defaultSelected)
         }
-        b.addChildren(of: b.home / ".m2/repository", defaultSelected: false)
-        // More Xcode: SwiftUI previews, documentation, Playground and test devices.
-        b.addChildren(of: xcode / "UserData/Previews")
-        b.addChildren(of: xcode / "DocumentationCache")
-        b.addChildren(of: b.home / "Library/Developer/XCPGDevices")
-        b.addChildren(of: b.home / "Library/Developer/XCTestDevices")
-        b.addChildren(of: b.home / ".android/cache")
-        // Older Gradle wrapper versions and NuGet packages re-download when needed: unchecked.
-        b.addChildren(of: b.home / ".gradle/wrapper/dists", defaultSelected: false)
-        b.addChildren(of: b.home / ".nuget/packages", defaultSelected: false)
-        let caches = b.home / "Library/Caches"
+        // pnpm not installed: its whole store is orphaned (installed, `pnpm store prune` is offered).
+        if b.category == .nodejs, locateTool("pnpm", in: b.ctx.env) == nil {
+            group(home / "Library/pnpm/store", "pnpm store")
+        }
+        let caches = home / "Library/Caches"
         for name in entries(caches)
-        where claimant(ofCachesChild: name, ownBundleID: b.ctx.env.ownBundleID, root: b.ctx.env.root) == .developer {
-            if name == "Homebrew" {
-                // One recognisable row for the whole folder (downloads, API index, bootsnap, …);
-                // `brew cleanup` keeps most of it, so it's cleaned as a folder.
-                b.addGroup(entries(caches / name).map { caches / name / $0 }, title: "Homebrew cache")
+        where claimant(ofCachesChild: name, ownBundleID: b.ctx.env.ownBundleID, root: b.ctx.env.root) == b.category {
+            if name.lowercased() == "jetbrains" {
+                // One row per IDE: each has its own owner process.
+                for ide in entries(caches / name) { b.add(caches / name / ide, title: "JetBrains — \(ide)") }
             } else {
-                b.addChildren(of: caches / name)
+                // The Homebrew cache too: `brew cleanup` keeps most of it, so it's cleaned as a folder.
+                group(caches / name, devCachesTitles[name.lowercased()] ?? name)
             }
+        }
+        for name in entries(home / ".cache") where devCategory(for: ".cache/\(name)") == b.category {
+            b.add(home / ".cache" / name, title: devXDGTitles[name.lowercased()] ?? "\(name) (~/.cache)")
         }
         electronCaches(&b)
     }

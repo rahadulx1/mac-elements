@@ -31,7 +31,7 @@ public struct PathRules: Sendable {
         // 2. Logs
         Row(.home, "Library/Logs"),
         Row(.home, "Library/Application Support/CrashReporter"),
-        // 3. Developer
+        // 3. Developer (Homebrew, Node.js, Python, Xcode & simulators, other)
         Row(.home, "Library/Developer/Xcode/DerivedData"),
         Row(.home, "Library/Developer/Xcode/Archives"),
         Row(.home, "Library/Developer/Xcode/iOS DeviceSupport"),
@@ -49,6 +49,8 @@ public struct PathRules: Sendable {
         Row(.home, ".gradle/wrapper/dists"),
         Row(.home, ".nuget/packages"),
         Row(.home, ".npm/_cacache"),
+        Row(.home, ".npm/_npx"),
+        Row(.home, ".npm/_logs"),
         Row(.home, "Library/pnpm/store"),
         Row(.home, ".cargo/registry/cache"),
         Row(.home, ".cargo/registry/src"),
@@ -72,6 +74,8 @@ public struct PathRules: Sendable {
         "Cache", "Code Cache", "GPUCache", "DawnCache", "DawnGraphiteCache", "DawnWebGPUCache",
         "ShaderCache", "GrShaderCache", "Service Worker/CacheStorage", "Service Worker/ScriptCache",
         "CachedData", "CachedExtensionVSIXs", "Crashpad/completed", "logs",
+        // Chromium's downloaded components, extensions and on-device models (re-fetched when needed).
+        "component_crx_cache", "extensions_crx_cache", "optimization_guide_model_store",
     ]
 
     /// Global Constraints denylist. Also: any `*.app/Contents`, and the running app bundle.

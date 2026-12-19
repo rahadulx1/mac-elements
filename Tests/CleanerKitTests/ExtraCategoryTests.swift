@@ -9,7 +9,8 @@ func extraCategoryTests() {
         h.file(".cache/huggingface/hub/m", bytes: 10)
         let items = Catalog.items(.userCaches, ctx(h))
         let byPath = Dictionary(uniqueKeysWithValues: items.map { ($0.paths[0].lastPathComponent, $0) })
-        expect(byPath["uv"]?.defaultSelected == true)
+        expect(byPath["uv"] == nil, "uv is a Python cache")
+        expectEqual(Catalog.items(.python, ctx(h)).first?.title, "uv cache")
         expect(byPath["prisma"]?.defaultSelected == true)
         expect(byPath["huggingface"]?.defaultSelected == false, "\(items.map(\.title))")
         expect(PathRules(env: h.env).check(h.home/".cache/uv"))
@@ -27,7 +28,7 @@ func extraCategoryTests() {
                     "Library/Developer/XCTestDevices/D2/x"] {
             h.file(rel, bytes: 10)
         }
-        let got = pathSet(Catalog.items(.developer, ctx(h)))
+        let got = pathSet(Catalog.items(.xcode, ctx(h)))
         let d = h.home/"Library/Developer"
         for want in [d/"Xcode/UserData/Previews/Simulator Devices", d/"Xcode/DocumentationCache/v1",
                      d/"XCPGDevices/D1", d/"XCTestDevices/D2"] {
@@ -35,7 +36,7 @@ func extraCategoryTests() {
         }
         // Xcode's other UserData (key bindings, themes, snippets) is never touched.
         h.file("Library/Developer/Xcode/UserData/KeyBindings/k", bytes: 10)
-        expect(!pathSet(Catalog.items(.developer, ctx(h))).contains { $0.contains("KeyBindings") })
+        expect(!pathSet(Catalog.items(.xcode, ctx(h))).contains { $0.contains("KeyBindings") })
     }
     test("androidCacheAndOldGradleWrappers") {
         let h = FakeHome(); defer { h.cleanup() }
@@ -68,9 +69,9 @@ func extraCategoryTests() {
     test("condaCleanCommand") {
         let h = FakeHome(); defer { h.cleanup() }
         let (c, _) = toolSetup(h, tools: ["conda"])
-        expect(ToolItems.items(.developer, c).isEmpty)          // no pkgs folder yet
+        expect(ToolItems.items(.python, c).isEmpty)          // no pkgs folder yet
         h.file("miniconda3/pkgs/numpy-1.0/x", bytes: 4000)
-        let items = ToolItems.items(.developer, c)
+        let items = ToolItems.items(.python, c)
         expectEqual(items.map(\.title), ["Conda package cache"])
         expectEqual(items.first?.action, .command(tool: "conda", args: ["clean", "--all", "--yes"]))
         expect((items.first?.size ?? 0) >= 4000)

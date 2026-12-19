@@ -1,13 +1,17 @@
 import Foundation
 
 public enum CategoryID: String, CaseIterable, Sendable {
-    case userCaches, logs, developer, browsers, mail, installers, trash, leftovers
+    case userCaches, logs, homebrew, nodejs, python, xcode, developer, browsers, mail, installers, trash, leftovers
 
     public var title: String {
         switch self {
         case .userCaches: return "User caches"
         case .logs: return "Logs & crash reports"
-        case .developer: return "Developer junk"
+        case .homebrew: return "Homebrew"
+        case .nodejs: return "Node.js"
+        case .python: return "Python"
+        case .xcode: return "Xcode & simulators"
+        case .developer: return "Other developer caches"
         case .browsers: return "Browser caches"
         case .mail: return "Mail & Messages caches"
         case .installers: return "Old installers"
@@ -18,6 +22,9 @@ public enum CategoryID: String, CaseIterable, Sendable {
 
     /// Containers-based items check Full Disk Access per item instead.
     public var needsFullDiskAccess: Bool { self == .mail }
+
+    /// The developer categories (tool caches, Xcode), in display order.
+    public static let developerCategories: [CategoryID] = [.homebrew, .nodejs, .python, .xcode, .developer]
 }
 
 public enum Owner: Hashable, Sendable { case bundleID(String), process(String) }

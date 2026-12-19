@@ -191,7 +191,8 @@ struct CleanerPage: View {
     /// Size text for one item: "size unknown" when unsized; "up to" for estimates (Docker images, pnpm).
     static func sizeText(_ item: CleanItem) -> String {
         guard let size = item.size else { return "size unknown" }
-        let estimate = item.title.hasPrefix("Docker: dangling images") || item.title.hasPrefix("pnpm")
+        let estimate = item.title.hasPrefix("Docker: dangling images")
+            || item.action == .command(tool: "pnpm", args: ["store", "prune"])
         return (estimate ? "up to " : "") + format(size)
     }
 

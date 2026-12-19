@@ -30,7 +30,7 @@ func catalogTests() {
                           p(c/"com.apple.appstore/Cache.db"), p(c/"com.apple.appstore/Cache.db-wal"),
                           p(c/"com.apple.appstore/fsCachedData")])
         expect(pathSet(Catalog.items(.browsers, ctx(h))).contains(p(c/"com.apple.Safari/x")))
-        expect(pathSet(Catalog.items(.developer, ctx(h))).contains(p(c/"com.apple.dt.Xcode/x")))
+        expect(pathSet(Catalog.items(.xcode, ctx(h))).contains(p(c/"com.apple.dt.Xcode/x")))
     }
     test("ownCacheSkipped") {
         let h = FakeHome(); defer { h.cleanup() }
@@ -45,9 +45,10 @@ func catalogTests() {
         h.file("Library/Caches/pip/http/x", bytes: 10)
         let user = pathSet(Catalog.items(.userCaches, ctx(h)))
         expect(!user.contains { $0.contains("/Homebrew") || $0.contains("/pip") }, "\(user)")
-        let dev = pathSet(Catalog.items(.developer, ctx(h)))
-        expect(dev.contains(p(h.home/"Library/Caches/Homebrew/downloads")), "\(dev)")
-        expect(dev.contains(p(h.home/"Library/Caches/pip/http")), "\(dev)")
+        let brew = pathSet(Catalog.items(.homebrew, ctx(h)))
+        expect(brew.contains(p(h.home/"Library/Caches/Homebrew/downloads")), "\(brew)")
+        let py = pathSet(Catalog.items(.python, ctx(h)))
+        expect(py.contains(p(h.home/"Library/Caches/pip/http")), "\(py)")
     }
     test("electronCachesFound") {
         let h = FakeHome(); defer { h.cleanup() }
@@ -221,7 +222,7 @@ func catalogTests() {
                     ".composer/cache/files/x", "Library/Caches/JetBrains/IntelliJ/x"] {
             h.file(rel, bytes: 10)
         }
-        let dev = pathSet(Catalog.items(.developer, ctx(h)))
+        let dev = pathSet(devCategories.flatMap { Catalog.items($0, ctx(h)) })
         for rel in ["Library/Developer/Xcode/DerivedData/App-abc", "Library/Developer/Xcode/iOS DeviceSupport/17.0",
                     "Library/Developer/CoreSimulator/Caches/dyld", ".npm/_cacache/index-v5",
                     ".cargo/registry/cache/idx", ".gradle/caches/8.0", ".bun/install/cache/x",
@@ -235,7 +236,7 @@ func catalogTests() {
         h.file("Library/Developer/Xcode/Archives/2026-01-01/x.xcarchive/x", bytes: 10)
         h.file(".m2/repository/org/x.jar", bytes: 10)
         h.file("Library/Developer/Xcode/DerivedData/App/x", bytes: 10)
-        let items = Catalog.items(.developer, ctx(h))
+        let items = devCategories.flatMap { Catalog.items($0, ctx(h)) }
         let archive = items.first { $0.paths.first.map(p) == p(h.home/"Library/Developer/Xcode/Archives/2026-01-01") }
         let maven = items.first { $0.paths.first.map(p) == p(h.home/".m2/repository/org") }
         let derived = items.first { $0.paths.first.map(p) == p(h.home/"Library/Developer/Xcode/DerivedData/App") }
@@ -375,7 +376,7 @@ func catalogTests() {
         defer { chmod(logs.path, 0o755) }
         expect(Scanner.scan(.logs, ctx(h)).isEmpty)
         // A missing root: nothing, no crash.
-        expect(Scanner.scan(.developer, ctx(h)).isEmpty)
+        for c in devCategories { expect(Scanner.scan(c, ctx(h)).isEmpty, "\(c)") }
     }
     test("symlinkedRootIsSkipped") {
         let h = FakeHome(); defer { h.cleanup() }
@@ -459,6 +460,8 @@ private func ctx(_ h: FakeHome, fda: Bool = true, now: Date = Date()) -> ScanCon
 }
 
 private func p(_ u: URL) -> String { u.standardizedFileURL.path }
+
+private let devCategories: [CategoryID] = [.homebrew, .nodejs, .python, .xcode, .developer]
 
 private func pathSet(_ items: [CleanItem]) -> Set<String> { Set(items.flatMap { $0.paths.map(p) }) }
 

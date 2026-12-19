@@ -4,13 +4,27 @@ import Foundation
 /// conda), run as the user. Tools are located via `env.toolSearchPaths` and run through
 /// `ctx.runner`; a missing tool or failing command yields no item. Never throws.
 public enum ToolItems {
-    public static func items(_ c: CategoryID, _ ctx: ScanContext) -> [CleanItem] {
-        switch c {
-        case .developer:
-            return brew(ctx) + docker(ctx) + simulators(ctx) + runtimes(ctx) + pnpm(ctx) + go(ctx) + conda(ctx)
-        default: return []
-        }
+    /// What each tool cleans, as a home-relative path; its category comes from `Catalog.devCategory(for:)`.
+    static let toolPaths: [String: String] = [
+        "brew": "Library/Caches/Homebrew", "docker": ".docker", "xcrun": "Library/Developer/CoreSimulator",
+        "pnpm": "Library/pnpm/store", "go": "go/pkg/mod", "conda": ".conda",
+    ]
+
+    static func category(ofTool tool: String) -> CategoryID {
+        toolPaths[tool].flatMap(Catalog.devCategory(for:)) ?? .developer
     }
+
+    public static func items(_ c: CategoryID, _ ctx: ScanContext) -> [CleanItem] {
+        var out: [CleanItem] = []
+        for (tool, make) in finders where category(ofTool: tool) == c { out += make(ctx) }
+        return out
+    }
+
+    /// Per tool, in display order; only the tools of the asked-for category run.
+    private static let finders: [(String, (ScanContext) -> [CleanItem])] = [
+        ("brew", brew), ("docker", docker), ("xcrun", { simulators($0) + runtimes($0) }),
+        ("pnpm", pnpm), ("go", go), ("conda", conda),
+    ]
 
     // MARK: - Developer
 
@@ -33,7 +47,7 @@ public enum ToolItems {
             size &+= allocatedSize(of: url)
         }
         guard size > 0 else { return [] }
-        return [CleanItem(category: .developer, title: "Homebrew: old versions",
+        return [CleanItem(category: category(ofTool: "brew"), title: "Homebrew: old versions",
                           action: .command(tool: "brew", args: ["cleanup", "--prune=all", "-s"]),
                           size: size, owner: .process("brew"))]
     }
@@ -55,11 +69,11 @@ public enum ToolItems {
         }
         var out: [CleanItem] = []
         if let images {
-            out.append(CleanItem(category: .developer, title: "Docker: dangling images",
+            out.append(CleanItem(category: category(ofTool: "docker"), title: "Docker: dangling images",
                                  action: .command(tool: "docker", args: ["image", "prune", "-f"]), size: images))
         }
         if let cache {
-            out.append(CleanItem(category: .developer, title: "Docker: build cache",
+            out.append(CleanItem(category: category(ofTool: "docker"), title: "Docker: build cache",
                                  action: .command(tool: "docker", args: ["builder", "prune", "-f"]), size: cache))
         }
         return out
@@ -95,7 +109,7 @@ public enum ToolItems {
             }
         }
         guard found else { return [] }
-        return [CleanItem(category: .developer, title: "Unavailable simulators",
+        return [CleanItem(category: category(ofTool: "xcrun"), title: "Unavailable simulators",
                           action: .command(tool: "xcrun", args: ["simctl", "delete", "unavailable"]), size: size)]
     }
 
@@ -126,7 +140,7 @@ public enum ToolItems {
                   let activeMM = active[platform],          // SDK query failed: offer none
                   let mm = majorMinor(version), mm != activeMM else { continue }
             let bytes = (rt["sizeBytes"] as? NSNumber)?.uint64Value ?? 0
-            out.append(CleanItem(category: .developer, title: "Simulator runtime \(p.short) \(version)",
+            out.append(CleanItem(category: category(ofTool: "xcrun"), title: "Simulator runtime \(p.short) \(version)",
                                  action: .command(tool: "xcrun", args: ["simctl", "runtime", "delete", id]),
                                  size: bytes, defaultSelected: false))
         }
@@ -136,7 +150,7 @@ public enum ToolItems {
     private static func pnpm(_ ctx: ScanContext) -> [CleanItem] {
         let store = ctx.env.home.appending(path: "Library/pnpm/store")
         guard locateTool("pnpm", in: ctx.env) != nil, exists(store) else { return [] }
-        return [CleanItem(category: .developer, title: "pnpm store",
+        return [CleanItem(category: category(ofTool: "pnpm"), title: "pnpm store (unused packages)",
                           action: .command(tool: "pnpm", args: ["store", "prune"]),
                           size: allocatedSize(of: store), owner: .process("pnpm"))]
     }
@@ -147,7 +161,7 @@ public enum ToolItems {
         let pkgs = ["miniconda3/pkgs", "anaconda3/pkgs", "miniforge3/pkgs", ".conda/pkgs"]
             .map { ctx.env.home.appending(path: $0) }.filter(exists)
         guard !pkgs.isEmpty else { return [] }
-        return [CleanItem(category: .developer, title: "Conda package cache",
+        return [CleanItem(category: category(ofTool: "conda"), title: "Conda package cache",
                           action: .command(tool: "conda", args: ["clean", "--all", "--yes"]),
                           size: pkgs.reduce(0) { $0 &+ allocatedSize(of: $1) }, owner: .process("conda"))]
     }
@@ -155,7 +169,7 @@ public enum ToolItems {
     private static func go(_ ctx: ScanContext) -> [CleanItem] {
         let mod = ctx.env.home.appending(path: "go/pkg/mod")
         guard locateTool("go", in: ctx.env) != nil, exists(mod) else { return [] }
-        return [CleanItem(category: .developer, title: "Go module cache",
+        return [CleanItem(category: category(ofTool: "go"), title: "Go module cache",
                           action: .command(tool: "go", args: ["clean", "-modcache"]),
                           size: allocatedSize(of: mod), owner: .process("go"))]
     }

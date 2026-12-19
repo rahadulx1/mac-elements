@@ -34,7 +34,7 @@ func toolItemsTests() {
         h.runner.set(t.key("brew", "cleanup", "--prune=all", "-s", "-n"),
                      stdout: "Would remove: \(old.path) (4.9KB)\nWould remove: \(cached.path) (4.9KB)\n"
                            + "Would remove: \(missing.path) (1MB)\nnoise\n")
-        let items = ToolItems.items(.developer, ctx)
+        let items = ToolItems.items(.homebrew, ctx)
         expectEqual(items.count, 1)
         expectEqual(items[0].title, "Homebrew: old versions")
         expectEqual(items[0].action, .command(tool: "brew", args: ["cleanup", "--prune=all", "-s"]))
@@ -49,7 +49,7 @@ func toolItemsTests() {
         let (ctx, t) = setup(h, tools: ["brew"])
         let a = h.file("Library/Caches/Homebrew/linkage.json", bytes: 4000)
         h.runner.set(t.key("brew", "cleanup", "--prune=all", "-s", "-n"), stdout: "Would remove: \(a.path) (4KB)\n")
-        expect(ToolItems.items(.developer, ctx).isEmpty)
+        expect(ToolItems.items(.homebrew, ctx).isEmpty)
     }
     test("homebrewCacheIsOneRowAlongsideBrewCleanup") {
         let h = FakeHome(); defer { h.cleanup() }
@@ -59,18 +59,19 @@ func toolItemsTests() {
         let old = h.file("opt/Cellar/wget/1.0/x", bytes: 5000).deletingLastPathComponent()
         h.file("Library/Caches/pip/http/x", bytes: 100)
         h.runner.set(t.key("brew", "cleanup", "--prune=all", "-s", "-n"), stdout: "Would remove: \(old.path) (5KB)\n")
-        let items = Scanner.scan(.developer, ctx)
+        let items = Scanner.scan(.homebrew, ctx)
         let cache = items.first { $0.title == "Homebrew cache" }
         expectEqual(cache?.paths.map(\.lastPathComponent).sorted(), ["api", "bootsnap"])
         expect((cache?.size ?? 0) >= 35_000)
         expect(cache?.defaultSelected == true)
         expect(items.contains { $0.title == "Homebrew: old versions" })
-        expect(items.contains { $0.paths.contains { $0.path.contains("/pip/") } })
+        expect(!items.contains { $0.paths.contains { $0.path.contains("/pip/") } })   // pip is Python's
+        expect(Scanner.scan(.python, ctx).contains { $0.title == "pip cache" })
         // Without brew the cache row is still there.
         let h2 = FakeHome(); defer { h2.cleanup() }
         h2.file("Library/Caches/Homebrew/downloads/a", bytes: 5000)
         let ctx2 = ScanContext(env: h2.env, hasFullDiskAccess: true, runner: h2.runner)
-        expect(Scanner.scan(.developer, ctx2).contains { $0.title == "Homebrew cache" })
+        expect(Scanner.scan(.homebrew, ctx2).contains { $0.title == "Homebrew cache" })
     }
     test("dockerParsesReclaimable") {
         let h = FakeHome(); defer { h.cleanup() }
@@ -107,14 +108,14 @@ func toolItemsTests() {
         {"devices":{"rt1":[{"udid":"DEAD-1","isAvailable":false},{"udid":"LIVE-1","isAvailable":true}]}}
         """
         h.runner.set(t.key("xcrun", "simctl", "list", "-j", "devices"), stdout: json)
-        let items = ToolItems.items(.developer, ctx).filter { $0.title == "Unavailable simulators" }
+        let items = ToolItems.items(.xcode, ctx).filter { $0.title == "Unavailable simulators" }
         expectEqual(items.count, 1)
         expectEqual(items[0].action, .command(tool: "xcrun", args: ["simctl", "delete", "unavailable"]))
         expectEqual(items[0].size, allocatedSize(of: dead.deletingLastPathComponent().deletingLastPathComponent()))
         // None unavailable: no item.
         h.runner.set(t.key("xcrun", "simctl", "list", "-j", "devices"),
                      stdout: "{\"devices\":{\"rt1\":[{\"udid\":\"LIVE-1\",\"isAvailable\":true}]}}")
-        expect(ToolItems.items(.developer, ctx).allSatisfy { $0.title != "Unavailable simulators" })
+        expect(ToolItems.items(.xcode, ctx).allSatisfy { $0.title != "Unavailable simulators" })
     }
     test("runtimeMatchingActiveSDKNotOffered") {
         let h = FakeHome(); defer { h.cleanup() }
@@ -129,7 +130,7 @@ func toolItemsTests() {
         h.runner.set(t.key("xcrun", "simctl", "runtime", "list", "-j"), stdout: json)
         h.runner.set(t.key("xcrun", "--sdk", "iphonesimulator", "--show-sdk-version"), stdout: "18.2\n")
         // appletvsimulator SDK query fails (127): none of its runtimes offered.
-        let items = ToolItems.items(.developer, ctx).filter { $0.title.hasPrefix("Simulator runtime") }
+        let items = ToolItems.items(.xcode, ctx).filter { $0.title.hasPrefix("Simulator runtime") }
         expectEqual(items.count, 1)
         expectEqual(items[0].title, "Simulator runtime iOS 17.5")
         expectEqual(items[0].action, .command(tool: "xcrun", args: ["simctl", "runtime", "delete", "B"]))
@@ -139,11 +140,11 @@ func toolItemsTests() {
     test("pnpmAndGoNeedTheirFolders") {
         let h = FakeHome(); defer { h.cleanup() }
         let (ctx, _) = setup(h, tools: ["pnpm", "go"])
-        expect(ToolItems.items(.developer, ctx).isEmpty)
+        expect(CategoryID.allCases.allSatisfy { ToolItems.items($0, ctx).isEmpty })
         h.file("Library/pnpm/store/v3/f", bytes: 4000)
         h.file("go/pkg/mod/m/f", bytes: 4000)
-        let items = ToolItems.items(.developer, ctx)
-        expectEqual(Set(items.map(\.title)), ["pnpm store", "Go module cache"])
+        let items = ToolItems.items(.nodejs, ctx) + ToolItems.items(.developer, ctx)
+        expectEqual(Set(items.map(\.title)), ["pnpm store (unused packages)", "Go module cache"])
         expect(items.contains { $0.action == .command(tool: "pnpm", args: ["store", "prune"]) && $0.owner == .process("pnpm") })
         expect(items.contains { $0.action == .command(tool: "go", args: ["clean", "-modcache"]) && $0.owner == .process("go") })
     }
