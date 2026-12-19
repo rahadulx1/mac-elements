@@ -214,7 +214,7 @@ public enum Catalog {
         }
     }
 
-    /// Entries looked at per `$TMPDIR` folder before it counts as too big to age (and is kept).
+    /// Entries looked at per folder (`$TMPDIR`, leftovers) before it counts as too big to age (and is kept).
     static let tmpWalkBudget = 20_000
 
     /// Newest mtime of `url` and everything below it (lstat; symlinks never followed). nil when a
@@ -362,6 +362,9 @@ public enum Catalog {
 
     /// Reverse-DNS entries no installed or running app, and no live launchd job, relates to.
     /// Containers only with Full Disk Access; LaunchAgents only when their program is gone.
+    /// Kept as well: anything touched in the last 30 days (newest entry anywhere inside), and
+    /// entries whose vendor (`com.<vendor>.…`) names a command-line tool on the search paths,
+    /// e.g. `com.vercel.cli` while `vercel` is installed (CLI tools aren't apps; their login lives there).
     /// `~/Library/Caches` is left out: User caches already offers (and deletes) those entries.
     private static func leftovers(_ b: inout Builder) {
         guard let installed = b.ctx.installedBundleIDs else {
@@ -384,15 +387,39 @@ public enum Catalog {
             }
         }
         let matcher = LeftoverMatcher(installed: keep)
+        let tools = toolNames(b.ctx.env)
+        let cutoff = b.ctx.now.addingTimeInterval(-30 * 86400)
         for (rel, _) in PathRules.leftoverTable {
             if rel == "Library/Caches" { continue }
             if rel == "Library/Containers" && !b.ctx.hasFullDiskAccess { continue }
             let dir = b.home / rel
             for name in entries(dir) where matcher.isLeftover(name) {
                 if dir == userAgents && !deadAgents.contains(name) { continue }
+                if let id = normalizeBundleName(name) {
+                    let vendor = id.split(separator: ".")[1].lowercased()
+                    if tools.contains(vendor) { continue }
+                }
+                var budget = tmpWalkBudget
+                guard let newest = newestModification(dir / name, budget: &budget), newest < cutoff else { continue }
                 b.addLeftover(dir / name, title: "\(name) — \(dir.lastPathComponent)")
             }
         }
+    }
+
+    /// Lowercased names of the executables in `env.toolSearchPaths`.
+    static func toolNames(_ env: CleanerEnvironment) -> Set<String> {
+        var names: Set<String> = []
+        let fm = FileManager.default
+        for dir in env.toolSearchPaths {
+            for name in (try? fm.contentsOfDirectory(atPath: dir)) ?? [] {
+                let path = (dir as NSString).appendingPathComponent(name)
+                var isDir: ObjCBool = false
+                if fm.fileExists(atPath: path, isDirectory: &isDir), !isDir.boolValue, fm.isExecutableFile(atPath: path) {
+                    names.insert(name.lowercased())
+                }
+            }
+        }
+        return names
     }
 
     private static func trash(_ b: inout Builder) {

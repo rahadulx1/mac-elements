@@ -119,6 +119,38 @@ func leftoverTests() {
                     [(l/"LaunchAgents/net.dead.agent.plist").path, (l/"Application Support/net.dead.agent").path])
     }
 
+    test("leftoverSkipsAnythingTouchedWithin30Days") {
+        let h = FakeHome(); defer { h.cleanup() }
+        let now = Date(), old = now.addingTimeInterval(-40 * 86400)
+        let s = h.home/"Library/Application Support"
+        // Old folder, but a file deep inside was written 10 days ago.
+        setMTime(h.file("Library/Application Support/net.used.tool/a/b/token.json", bytes: 10),
+                 now.addingTimeInterval(-10 * 86400))
+        for rel in ["net.used.tool/a/b", "net.used.tool/a", "net.used.tool"] { setMTime(s/rel, old) }
+        setMTime(h.file("Library/Application Support/net.stale.tool/a/x", bytes: 10), old)
+        for rel in ["net.stale.tool/a", "net.stale.tool"] { setMTime(s/rel, old) }
+        h.file("Library/Preferences/net.fresh.tool.plist", bytes: 10)   // written just now
+        setMTime(h.file("Library/Preferences/net.stale.tool.plist", bytes: 10), old)
+        let items = Catalog.items(.leftovers, lctx(h, installed: ["com.foo.app"], now: now))
+        expectEqual(Set(items.flatMap { $0.paths.map(\.path) }),
+                    [(s/"net.stale.tool").path, (h.home/"Library/Preferences/net.stale.tool.plist").path])
+    }
+    test("leftoverSkipsCLIToolVendors") {
+        let h = FakeHome(); defer { h.cleanup() }
+        let bin = h.dir("bin", in: h.base)
+        for (n, mode) in [("vercel", 0o755), ("other", 0o644)] {
+            FileManager.default.createFile(atPath: (bin/n).path, contents: Data("#!/bin/sh\n".utf8))
+            chmod((bin/n).path, mode_t(mode))
+        }
+        var env = h.env
+        env.toolSearchPaths = [bin.path]
+        for n in ["com.vercel.cli", "com.Vercel.other", "com.other.cli", "net.gone.tool"] {
+            h.file("Library/Application Support/\(n)/auth.json", bytes: 10)
+        }
+        let items = Catalog.items(.leftovers, lctx(h, installed: ["com.foo.app"], env: env))
+        let s = h.home/"Library/Application Support"
+        expectEqual(Set(items.flatMap { $0.paths.map(\.path) }), [(s/"com.other.cli").path, (s/"net.gone.tool").path])
+    }
     test("leftoverNotDuplicatedInUserCaches") {
         let h = FakeHome(); defer { h.cleanup() }
         h.file("Library/Caches/net.gone.tool/x", bytes: 10)
@@ -202,10 +234,16 @@ func leftoverTests() {
 
 // MARK: - Helpers
 
+/// `now` defaults to 60 days ahead, so freshly made files count as untouched for 30 days.
 private func lctx(_ h: FakeHome, installed: Set<String>?, fda: Bool = true,
-                  running: RunningSet = RunningSet()) -> ScanContext {
-    ScanContext(env: h.env, hasFullDiskAccess: fda, running: running, installedBundleIDs: installed,
-                runner: h.runner)
+                  running: RunningSet = RunningSet(), env: CleanerEnvironment? = nil,
+                  now: Date = Date().addingTimeInterval(60 * 86400)) -> ScanContext {
+    ScanContext(env: env ?? h.env, hasFullDiskAccess: fda, running: running, installedBundleIDs: installed,
+                runner: h.runner, now: now)
+}
+
+private func setMTime(_ u: URL, _ d: Date) {
+    try? FileManager.default.setAttributes([.modificationDate: d], ofItemAtPath: u.path)
 }
 
 private func writePlist(_ url: URL, _ dict: [String: Any]) {
