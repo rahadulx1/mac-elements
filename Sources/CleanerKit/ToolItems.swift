@@ -173,12 +173,16 @@ public enum ToolItems {
         var item = CleanItem(category: .installers, title: "macOS updates", paths: children,
                              action: .deleteContents,
                              size: children.reduce(0) { $0 &+ allocatedSize(of: $1) }, needsAdmin: true)
+        // Offered only when softwareupdate positively reports nothing pending; a missing tool,
+        // a failing check, or a listed update keeps the downloads.
+        var pending = true
         if let tool = locateTool("softwareupdate", in: ctx.env) {
             let r = ctx.runner.run(tool, ["--list"])
-            if r.stdout.contains("* Label:") {
-                item.disabledReason = "update pending"
-                item.defaultSelected = false
-            }
+            pending = r.status != 0 || r.stdout.contains("* Label:")
+        }
+        if pending {
+            item.disabledReason = "update pending"
+            item.defaultSelected = false
         }
         return [item]
     }

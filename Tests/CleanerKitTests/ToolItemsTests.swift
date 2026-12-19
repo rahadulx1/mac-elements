@@ -162,6 +162,25 @@ func toolItemsTests() {
         items = ToolItems.items(.installers, ctx)
         expectEqual(items[0].disabledReason, nil)
         expect(items[0].defaultSelected)
+        // A failing check can't prove nothing is pending: disabled.
+        h.runner.set(t.key("softwareupdate", "--list"), status: 1, stdout: "No new software available.\n")
+        items = ToolItems.items(.installers, ctx)
+        expectEqual(items[0].disabledReason, "update pending")
+        expect(!items[0].defaultSelected)
+    }
+    test("updatesDisabledWhenSoftwareupdateMissing") {
+        let h = FakeHome(); defer { h.cleanup() }
+        let (ctx, _) = setup(h, tools: [])
+        h.file("Library/Updates/012-34567/pkg", bytes: 9000, in: h.root)
+        let items = ToolItems.items(.installers, ctx)
+        expectEqual(items.count, 1)
+        expectEqual(items.first?.disabledReason, "update pending")
+        expect(items.first?.defaultSelected == false)
+    }
+    test("liveEnvironmentFindsSoftwareupdate") {
+        let env = CleanerEnvironment.live()
+        expect(env.toolSearchPaths.contains("/usr/sbin"))
+        expectEqual(locateTool("softwareupdate", in: env), "/usr/sbin/softwareupdate")
     }
     test("missingToolsYieldNothing") {
         let h = FakeHome(); defer { h.cleanup() }
