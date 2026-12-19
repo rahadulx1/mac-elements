@@ -1,107 +1,124 @@
 import SwiftUI
 import SystemStatsKit
 
+/// The menu bar panel: the sections chosen on the Menu Bar page, in their order, then Open/Quit.
+/// Each section observes only its own controller, so a change re-renders just that part.
 struct MenuPanel: View {
-    @ObservedObject private var keys = KeyEngine.shared
-    @ObservedObject private var lights = LightingController.shared
-    @ObservedObject private var login = LaunchAtLogin.shared
-    @ObservedObject private var stats = StatsController.shared
-    @ObservedObject private var cleaner = CleanerController.shared
-    @ObservedObject private var bluetooth = BluetoothController.shared
+    @ObservedObject private var layout = PanelSettings.shared
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Toggle("Keyboard remap", isOn: Binding(get: { keys.enabled }, set: { keys.setEnabled($0) }))
-                .toggleStyle(.switch)
-            Toggle("Mouse lights", isOn: Binding(get: { !lights.isOff }, set: { lights.setOff(!$0) }))
-                .toggleStyle(.switch)
-            Divider()
-            Text("System").font(.caption).foregroundStyle(.secondary)
-            ForEach(Metric.allCases, id: \.self) { m in
-                HStack {
-                    Toggle(m.title, isOn: Binding(get: { stats.isSelected(m) }, set: { stats.setSelected(m, $0) }))
-                        .toggleStyle(.checkbox)
-                    Spacer()
-                    Text(stats.panelValues[m] ?? "–").monospacedDigit().foregroundStyle(.secondary)
-                }
+        let sections = layout.visibleSections
+        VStack(alignment: .leading, spacing: layout.density.spacing) {
+            ForEach(Array(sections.enumerated()), id: \.element) { i, s in
+                if i > 0 { Divider() }
+                view(for: s)
             }
-            Text("Checked items show in the menu bar with their icon.").font(.caption2).foregroundStyle(.secondary)
-            QuickCleanRow(c: cleaner)
-            Divider()
-            BluetoothPanelSection(bt: bluetooth)
-            Divider()
-            Toggle("Launch at login", isOn: $login.isEnabled)
+            if !sections.isEmpty { Divider() }
             HStack {
-                Button("Open Elements…") { WindowController.shared.show() }
+                Button("Open Elements…") {
+                    StatusItemController.shared.closePanel()
+                    WindowController.shared.show()
+                }
                 Spacer()
                 Button("Quit") { NSApp.terminate(nil) }
             }
         }
-        .padding(14)
+        .padding(layout.density.padding)
         .frame(width: 310)
-        .panelGlass()
-        .onAppear { stats.setPanelVisible(true) }
-        .onDisappear { stats.setPanelVisible(false) }
+        .tint(layout.accent.color)
+        .panelGlass(layout.glass, tint: layout.accent.color)
+    }
+
+    @ViewBuilder private func view(for s: PanelSection) -> some View {
+        switch s {
+        case .controls: ControlsSection()
+        case .system: SystemSection()
+        case .cleaner: QuickCleanRow(c: CleanerController.shared)
+        case .bluetooth: BluetoothPanelSection(bt: BluetoothController.shared)
+        case .startup: StartupSection()
+        }
     }
 }
 
-/// MenuBarExtra draws only one icon and one text from a multi-view label, so with stats selected the whole
-/// label is rendered into a single template image (macOS tints it for light/dark menu bars).
-struct MenuBarLabel: View {
+/// A section with a clickable header (chevron, title, summary) that folds its content away.
+struct CollapsibleSection<Content: View>: View {
+    let section: PanelSection
+    let title: String
+    let summary: String
+    @ViewBuilder let content: () -> Content
+    @ObservedObject private var layout = PanelSettings.shared
+
+    var body: some View {
+        let expanded = layout.isExpanded(section)
+        VStack(alignment: .leading, spacing: 6) {
+            Button {
+                layout.setExpanded(section, !expanded)
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "chevron.right")
+                        .font(.caption2.weight(.semibold))
+                        .rotationEffect(.degrees(expanded ? 90 : 0))
+                        .foregroundStyle(.secondary)
+                    Text(title).font(.caption).foregroundStyle(.secondary)
+                    Spacer()
+                    Text(summary).font(.caption).foregroundStyle(.secondary).monospacedDigit()
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            if expanded { content() }
+        }
+    }
+}
+
+private struct ControlsSection: View {
     @ObservedObject private var keys = KeyEngine.shared
+    @ObservedObject private var lights = LightingController.shared
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Toggle("Keyboard remap", isOn: Binding(get: { keys.enabled }, set: { keys.setEnabled($0) }))
+                .toggleStyle(.switch)
+            Toggle("Mouse lights", isOn: Binding(get: { !lights.isOff }, set: { lights.setOff(!$0) }))
+                .toggleStyle(.switch)
+        }
+    }
+}
+
+private struct SystemSection: View {
     @ObservedObject private var stats = StatsController.shared
 
     var body: some View {
-        if let image = renderedImage() {
-            Image(nsImage: image)
-        } else {
-            Image(systemName: keys.enabled ? "keyboard.fill" : "keyboard")
-        }
-    }
-
-    /// Fixed width for the stacked speed text: the widest of the possible shapes, measured once so
-    /// the bar doesn't jump and nothing is truncated.
-    private static let networkTextWidth: CGFloat = {
-        let font = NSFont.monospacedDigitSystemFont(ofSize: 9, weight: .medium)
-        let samples = ["↑999B", "↑999K", "↑999M", "↑9.9M", "↑999G"]
-        return ceil(samples.map { ($0 as NSString).size(withAttributes: [.font: font]).width }.max() ?? 0)
-    }()
-
-    /// The last rendered image and the items it shows: SwiftUI re-runs this body for unrelated changes
-    /// (the keyboard toggle), and rendering is the expensive part.
-    private static var cache: (items: [StatsController.LabelItem], image: NSImage)?
-
-    private func renderedImage() -> NSImage? {
-        let items = stats.labelItems
-        guard !items.isEmpty else { return nil }
-        if let c = Self.cache, c.items == items { return c.image }
-        let content = HStack(spacing: 8) {
-            ForEach(items, id: \.metric) { item in
-                HStack(spacing: 2) {
-                    // The ↑/↓ arrows already label the speed, so it gets no icon.
-                    if let down = item.text2 {
-                        VStack(alignment: .trailing, spacing: -2) {
-                            Text(item.text)
-                            Text(down)
-                        }
-                        .font(.system(size: 9, weight: .medium).monospacedDigit())
-                        .frame(width: Self.networkTextWidth, alignment: .trailing)
-                    } else {
-                        Image(systemName: item.metric.symbolName)
-                        Text(item.text).monospacedDigit()
+        CollapsibleSection(section: .system, title: "System", summary: summary) {
+            VStack(alignment: .leading, spacing: 6) {
+                ForEach(Metric.allCases, id: \.self) { m in
+                    HStack {
+                        Toggle(m.title, isOn: Binding(get: { stats.isSelected(m) }, set: { stats.setSelected(m, $0) }))
+                            .toggleStyle(.checkbox)
+                        Spacer()
+                        Text(stats.panelValues[m] ?? "–").monospacedDigit().foregroundStyle(.secondary)
                     }
                 }
+                Text("Checked items show in the menu bar with their icon.").font(.caption2).foregroundStyle(.secondary)
             }
         }
-        .font(.system(size: 13, weight: .medium))
-        .foregroundStyle(.black)
-        .fixedSize()
-        let renderer = ImageRenderer(content: content)
-        renderer.scale = NSScreen.main?.backingScaleFactor ?? 2
-        guard let image = renderer.nsImage else { return nil }
-        image.isTemplate = true
-        Self.cache = (items, image)
-        return image
+        .onAppear { stats.setPanelVisible(true) }
+        .onDisappear { stats.setPanelVisible(false) }
+    }
+
+    /// Shown while folded: CPU and memory at a glance.
+    private var summary: String {
+        guard !PanelSettings.shared.isExpanded(.system) else { return "" }
+        return ["CPU " + (stats.panelValues[.cpu] ?? "–"), stats.panelValues[.memory].map { "Mem " + $0 }]
+            .compactMap { $0 }.joined(separator: " · ")
+    }
+}
+
+private struct StartupSection: View {
+    @ObservedObject private var login = LaunchAtLogin.shared
+
+    var body: some View {
+        Toggle("Launch at login", isOn: $login.isEnabled)
     }
 }
 

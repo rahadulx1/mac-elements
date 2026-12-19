@@ -43,19 +43,22 @@ Click the menu bar icon for a small panel: key remapping on/off, mouse lights on
   <img src="docs/images/menu-bar.png" alt="Menu bar showing CPU, memory, temperature and power with icons" width="300">
 </p>
 
-Stats are only sampled while something is ticked or the panel is open (about every 2 seconds). Temperature is the average of the CPU sensors, and power is the whole-system draw from the SMC. A value shows `—` when your Mac doesn't expose it.
+Stats are only sampled while something is ticked or the panel is open, every 2 seconds by default (1, 2 or 5 seconds on the Menu Bar page). The menu bar item is redrawn only when a number in it changes. Temperature is the average of the CPU sensors, and power is the whole-system draw from the SMC. A value shows `—` when your Mac doesn't expose it.
 
 Internet speed is the traffic your Mac is using right now (download and upload), not a speed test. It sends nothing. Free storage is the space left on the main disk, as Finder shows it, and is refreshed every 30 seconds.
 
 **Bluetooth** in the panel is collapsed until you click it. It lists the devices you switched on in the Bluetooth page, connected ones first, each with its battery when the device reports one (Magic Mouse, Keyboard and Trackpad instantly; AirPods and other headphones within a minute). Click a device to connect or disconnect it. On macOS 26 and later the panel uses the Liquid Glass material.
 
-**Open Elements…** opens the window with six pages:
+The **Menu Bar** page sets up the panel: switch each section (toggles, System stats, Junk cleaner, Bluetooth, Launch at login) on or off, move it up or down, and choose whether System and Bluetooth start expanded or folded. **Panel look** picks the background (Glass, Clear glass, Tinted glass, or Frosted), the accent colour of switches and connected devices, and Compact, Standard or Roomy spacing. Changes apply to the panel straight away.
+
+**Open Elements…** opens the window with seven pages:
 
 - **Keyboard**: a table of rules (key to action). Click a key to change it by pressing the new one, pick an action (lock screen, Mission Control, Launchpad, media keys, a shortcut, another key, or nothing), and choose whether the rule applies to PC keyboards, Apple keyboards or both. **Reset to defaults** restores the layout below.
 - **Mouse**: remap the middle, back and forward buttons (any non-Apple mouse) and the DPI button (G102 / G203 only).
 - **Lighting**: Solid, Breathe, Cycle, Wave, Zones, Off, speed, brightness and presets, for the G102 / G203.
 - **Bluetooth**: every paired device with Connect/Disconnect, its battery, and a switch for showing it in the menu bar panel.
 - **Cleaner**: scan for junk, tick what to remove, and clean. See below.
+- **Menu Bar**: which stats the menu bar shows, how often they update, and the panel's sections, order and look.
 - **General**: launch at login and permission status.
 
 <p align="center">

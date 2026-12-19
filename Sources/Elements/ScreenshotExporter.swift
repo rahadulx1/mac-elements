@@ -21,7 +21,8 @@ enum ScreenshotExporter {
             }
             StatsController.shared.setPanelVisible(true)
             try? await Task.sleep(nanoseconds: 3_000_000_000) // two stats samples, so CPU shows a value
-            await capture(MenuPanel().background(Color(nsColor: .windowBackgroundColor)), size: NSSize(width: 290, height: 330),
+            let panel = MenuPanel().padding(10).background(Color(nsColor: .windowBackgroundColor))
+            await capture(panel, size: NSHostingView(rootView: panel).fittingSize,
                           titled: false, to: dir.appendingPathComponent("menu-panel.png"))
             menuBarStrip(to: dir.appendingPathComponent("menu-bar.png"))
             NSApp.terminate(nil)
@@ -48,28 +49,27 @@ enum ScreenshotExporter {
         try? rep.representation(using: .png, properties: [:])?.write(to: url)
     }
 
-    /// The menu bar label as it looks on a light menu bar, with sample values.
+    /// The menu bar item as it looks on a light menu bar, with sample values (the real drawing code).
     private static func menuBarStrip(to url: URL) {
         var s = SystemSnapshot()
         s.cpuPercent = 12; s.memoryUsedBytes = 5_500_000_000; s.temperatureC = 52; s.powerWatts = 20
-        let strip = HStack(spacing: 8) {
-            ForEach(Metric.allCases, id: \.self) { m in
-                HStack(spacing: 2) {
-                    Image(systemName: m.symbolName)
-                    Text(StatsFormat.menuBarValue(m, s)).monospacedDigit()
-                }
-            }
-        }
-        .font(.system(size: 13, weight: .medium))
-        .foregroundStyle(.black)
-        .fixedSize()
-        .padding(.horizontal, 12).padding(.vertical, 6)
-        .background(Color(white: 0.93), in: RoundedRectangle(cornerRadius: 8))
-        .padding(8)
-        let renderer = ImageRenderer(content: strip)
-        renderer.scale = 3
-        if let img = renderer.nsImage, let tiff = img.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff) {
-            try? rep.representation(using: .png, properties: [:])?.write(to: url)
-        }
+        let items = Metric.allCases.filter { $0 != .network }
+            .map { StatsController.LabelItem(metric: $0, text: StatsFormat.menuBarValue($0, s)) }
+        let label = StatusImage.make(items)
+        let pad = NSSize(width: 20, height: 7)
+        let scale: CGFloat = 3
+        let size = NSSize(width: label.size.width + pad.width * 2, height: label.size.height + pad.height * 2)
+        guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width * scale),
+                                         pixelsHigh: Int(size.height * scale), bitsPerSample: 8, samplesPerPixel: 4,
+                                         hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+                                         bytesPerRow: 0, bitsPerPixel: 0) else { return }
+        rep.size = size
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+        NSColor(white: 0.93, alpha: 1).setFill()
+        NSBezierPath(roundedRect: NSRect(x: 8, y: 0, width: size.width - 16, height: size.height), xRadius: 8, yRadius: 8).fill()
+        label.draw(in: NSRect(origin: NSPoint(x: pad.width, y: pad.height), size: label.size))
+        NSGraphicsContext.restoreGraphicsState()
+        try? rep.representation(using: .png, properties: [:])?.write(to: url)
     }
 }

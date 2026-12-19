@@ -25,10 +25,16 @@ final class StatsController: ObservableObject {
     private var timer: Timer?
     private var panelVisible = false
     private let defaultsKey = "menubarStats"
+    private let intervalKey = "stats.interval"
+    /// Seconds between readings.
+    static let intervals: [Double] = [1, 2, 5]
+    @Published private(set) var interval: Double
 
     private init() {
         let raw = UserDefaults.standard.stringArray(forKey: defaultsKey) ?? []
         selected = Set(raw.compactMap(Metric.init(rawValue:)))
+        let saved = UserDefaults.standard.double(forKey: intervalKey)
+        interval = Self.intervals.contains(saved) ? saved : 2
         updateTimer()
         publish()
     }
@@ -42,6 +48,15 @@ final class StatsController: ObservableObject {
         publish()
     }
 
+    func setInterval(_ seconds: Double) {
+        guard Self.intervals.contains(seconds), seconds != interval else { return }
+        interval = seconds
+        UserDefaults.standard.set(seconds, forKey: intervalKey)
+        timer?.invalidate()
+        timer = nil
+        updateTimer()
+    }
+
     func setPanelVisible(_ visible: Bool) {
         panelVisible = visible
         updateTimer()
@@ -52,10 +67,10 @@ final class StatsController: ObservableObject {
         let needed = !selected.isEmpty || panelVisible
         if needed && timer == nil {
             _ = sampler.sample() // fresh CPU baseline, so the first value covers a short, recent window
-            let t = Timer(fire: Date().addingTimeInterval(0.7), interval: 2, repeats: true) { [weak self] _ in
+            let t = Timer(fire: Date().addingTimeInterval(0.7), interval: interval, repeats: true) { [weak self] _ in
                 MainActor.assumeIsolated { self?.tick() }
             }
-            t.tolerance = 0.5
+            t.tolerance = interval * 0.25
             RunLoop.main.add(t, forMode: .common)
             timer = t
         } else if !needed {

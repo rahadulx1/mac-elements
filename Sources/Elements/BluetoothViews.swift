@@ -7,30 +7,9 @@ struct BluetoothPanelSection: View {
     @ObservedObject var bt: BluetoothController
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Button {
-                withAnimation(.easeInOut(duration: 0.18)) { bt.expanded.toggle() }
-            } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: "chevron.right")
-                        .font(.caption2.weight(.semibold))
-                        .rotationEffect(.degrees(bt.expanded ? 90 : 0))
-                        .foregroundStyle(.secondary)
-                    Text("Bluetooth").font(.caption).foregroundStyle(.secondary)
-                    Spacer()
-                    Text(summary).font(.caption).foregroundStyle(.secondary)
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-
-            if bt.expanded {
-                content
-                    .transition(.opacity)
-            }
-        }
-        .onAppear { bt.watch(true) }
-        .onDisappear { bt.watch(false) }
+        CollapsibleSection(section: .bluetooth, title: "Bluetooth", summary: summary) { content }
+            .onAppear { bt.watch(true) }
+            .onDisappear { bt.watch(false) }
     }
 
     private var summary: String {
@@ -72,7 +51,7 @@ private struct DeviceRow: View {
             HStack(spacing: 8) {
                 Image(systemName: device.symbol)
                     .frame(width: 22, height: 22)
-                    .background(Circle().fill(device.connected ? Color.accentColor : Color.secondary.opacity(0.18)))
+                    .background(Circle().fill(device.connected ? AnyShapeStyle(.tint) : AnyShapeStyle(Color.secondary.opacity(0.18))))
                     .foregroundStyle(device.connected ? Color.white : Color.primary)
                     .font(.system(size: 11))
                 Text(device.name).lineLimit(1).truncationMode(.tail)

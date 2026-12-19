@@ -1,7 +1,7 @@
 import SwiftUI
 
 enum Page: String, CaseIterable, Identifiable {
-    case keyboard, mouse, lighting, bluetooth, cleaner, general
+    case keyboard, mouse, lighting, bluetooth, cleaner, menuBar, general
     var id: String { rawValue }
     var title: String {
         switch self {
@@ -10,6 +10,7 @@ enum Page: String, CaseIterable, Identifiable {
         case .lighting: return "Lighting"
         case .bluetooth: return "Bluetooth"
         case .cleaner: return "Cleaner"
+        case .menuBar: return "Menu Bar"
         case .general: return "General"
         }
     }
@@ -20,6 +21,7 @@ enum Page: String, CaseIterable, Identifiable {
         case .lighting: return "light.max"
         case .bluetooth: return "antenna.radiowaves.left.and.right"
         case .cleaner: return "sparkles"
+        case .menuBar: return "menubar.rectangle"
         case .general: return "gearshape"
         }
     }
@@ -45,6 +47,7 @@ struct MainWindow: View {
             case .lighting: LightingPage()
             case .bluetooth: BluetoothPage()
             case .cleaner: CleanerPage()
+            case .menuBar: MenuBarPage()
             case .general: GeneralPage()
             }
         }

@@ -26,12 +26,9 @@ final class BluetoothController: ObservableObject {
     @Published private(set) var lastError: String?
     /// Devices shown in the menu bar panel.
     @Published private(set) var shown: Set<String>
-    /// The panel section is expanded (collapsed by default, remembered).
-    @Published var expanded: Bool { didSet { defaults.set(expanded, forKey: Keys.expanded) } }
 
     private enum Keys {
         static let shown = "bluetooth.shownDevices"
-        static let expanded = "bluetooth.expanded"
     }
     private let defaults = UserDefaults.standard
     private var watchers = 0
@@ -42,7 +39,6 @@ final class BluetoothController: ObservableObject {
 
     private init() {
         shown = Set(defaults.stringArray(forKey: Keys.shown) ?? [])
-        expanded = defaults.bool(forKey: Keys.expanded)
     }
 
     var shownDevices: [Device] { devices.filter { shown.contains($0.id) } }

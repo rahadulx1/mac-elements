@@ -12,6 +12,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         _ = LightingController.shared
+        StatusItemController.shared.install()
         if !UserDefaults.standard.bool(forKey: "didShowWindow") {
             UserDefaults.standard.set(true, forKey: "didShowWindow")
             WindowController.shared.show()
@@ -24,16 +25,42 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 }
 
+/// Plain AppKit entry point: the menu bar item, panel and settings window are all AppKit-hosted, and a
+/// SwiftUI `App` would open a scene window at launch.
 @main
-struct ElementsApp: App {
-    @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
+enum ElementsMain {
+    @MainActor private static let delegate = AppDelegate()
 
-    var body: some Scene {
-        MenuBarExtra {
-            MenuPanel()
-        } label: {
-            MenuBarLabel()
+    @MainActor static func main() {
+        let app = NSApplication.shared
+        app.delegate = delegate
+        app.mainMenu = mainMenu()
+        app.run()
+    }
+
+    /// Never shown (the app has no Dock icon), but it gives the settings window the standard shortcuts:
+    /// copy/paste/undo in text fields, ⌘W and ⌘Q.
+    @MainActor private static func mainMenu() -> NSMenu {
+        let main = NSMenu()
+        func submenu(_ title: String, _ items: [NSMenuItem]) {
+            let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+            let menu = NSMenu(title: title)
+            items.forEach(menu.addItem)
+            item.submenu = menu
+            main.addItem(item)
         }
-        .menuBarExtraStyle(.window)
+        func item(_ title: String, _ action: String, _ key: String, _ mods: NSEvent.ModifierFlags = .command) -> NSMenuItem {
+            let i = NSMenuItem(title: title, action: Selector(action), keyEquivalent: key)
+            i.keyEquivalentModifierMask = mods
+            return i
+        }
+        submenu("Elements", [item("Quit Elements", "terminate:", "q")])
+        submenu("File", [item("Close Window", "performClose:", "w")])
+        submenu("Edit", [
+            item("Undo", "undo:", "z"), item("Redo", "redo:", "z", [.command, .shift]), .separator(),
+            item("Cut", "cut:", "x"), item("Copy", "copy:", "c"), item("Paste", "paste:", "v"),
+            item("Select All", "selectAll:", "a"),
+        ])
+        return main
     }
 }
