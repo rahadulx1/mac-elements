@@ -21,7 +21,7 @@ It's native Swift with no dependencies. The universal app is about 4 MB, needs m
 
 ## Install
 
-1. Download `Elements-1.3.0.zip` from the [latest release](https://github.com/rahadulx1/mac-elements/releases/latest).
+1. Download `Elements-1.3.1.zip` from the [latest release](https://github.com/rahadulx1/mac-elements/releases/latest).
 2. Unzip it and move **Elements.app** to your **Applications** folder.
 3. Open it. The app is signed with a local certificate and is **not notarized**, so macOS may refuse the first launch. Either right-click the app and choose **Open**, or run this once in Terminal:
    ```sh
@@ -36,7 +36,7 @@ It's native Swift with no dependencies. The universal app is about 4 MB, needs m
 
 If a permission switch is on but nothing happens, quit Elements, remove it from that list with the minus button, and open the app again.
 
-To check the download, compare `shasum -a 256 Elements-1.3.0.zip` with the `.sha256` file on the release page.
+To check the download, compare `shasum -a 256 Elements-1.3.1.zip` with the `.sha256` file on the release page.
 
 ## Using it
 
@@ -69,9 +69,9 @@ The **Menu Bar** page sets up the panel: switch each section (Caffeine, Claude u
 
 The panel's **System** section also shows CPU and download graphs, the MacBook battery (charge, time left, health and cycles) and the top apps by CPU or memory, with **Quit** on hover. **Utilities** in the panel has Hide desktop icons (Finder's own setting) and an optional Clipboard history of the last 20 copied texts. The clipboard history is kept in memory only, items that password managers mark as concealed are skipped, and items are forgotten after 2 hours (30 minutes to 1 day, or never, on the General page). **⌥V** pastes from the history: hold ⌥ and press V again to go to older items (⇧ goes back, Esc cancels), then release ⌥ to paste the highlighted one. Every part of the panel (stats list, graphs, Mac battery, top apps, desktop icons, clipboard) can be switched off on the Menu Bar page; a part that is off does no work.
 
-**Caffeine** keeps the Mac awake for 30 minutes to 5 hours, or until you turn it off, and shows a cup in the menu bar while it is on. The screen may still turn off unless you tick **Keep screen on**. It is always off after Elements restarts, and closing a MacBook's lid still puts it to sleep (changing that needs an admin password).
+**Caffeine** is one switch: while it is on, your Mac doesn't go to sleep and the screen stays on. It is always off after Elements restarts, and closing a MacBook's lid still puts it to sleep (changing that needs an admin password).
 
-**Claude usage** shows how much of your 5-hour and weekly Claude limits is used and when each resets. It is off by default: switch on the panel section, the menu bar numbers (`30% · 44%`), or both on the Menu Bar page. The panel shows the last result at once; ↻ checks again. It needs [Claude Code](https://code.claude.com) installed and signed in with a Claude plan: Elements asks it for `/usage` every 10 minutes (and just after a limit resets), which uses no tokens, and never reads your login. If Claude can't be reached, Claude Code may answer with numbers from the past hour. Checks pause while the displays sleep, and stop completely when both switches are off.
+**Claude usage** shows how much of your 5-hour and weekly Claude limits is used and when each resets. It is off by default: switch the panel section on in the Menu Bar page, then tick **Claude usage** in the panel to show the numbers (`30% · 44%`) in the menu bar, like the stats. The panel shows the last result at once; ↻ checks again. It needs [Claude Code](https://code.claude.com) installed and signed in with a Claude plan: Elements asks it for `/usage` every 10 minutes (and just after a limit resets), which uses no tokens, and never reads your login. If Claude can't be reached, Claude Code may answer with numbers from the past hour. Checks pause while the displays sleep, and stop completely when both switches are off.
 
 Everything else costs nothing while idle: top apps and graphs are only read while the panel shows them, the alerts reuse the stats readings (or read only what they need every 30 seconds), battery reads happen every 5 minutes, and shortcuts and auto-connect wait for events.
 

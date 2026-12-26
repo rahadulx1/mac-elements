@@ -23,7 +23,9 @@ struct ClaudeUsageSection: View {
 
     private func header(_ now: Date) -> some View {
         HStack(spacing: 6) {
-            Text("Claude usage")
+            Toggle("Claude usage", isOn: Binding(get: { claude.showInMenuBar }, set: { claude.setShowInMenuBar($0) }))
+                .toggleStyle(.checkbox).font(.body).foregroundStyle(.primary)
+                .help("Show the percentages in the menu bar")
             Spacer()
             Text(status(now)).monospacedDigit()
             Button { claude.refresh() } label: {

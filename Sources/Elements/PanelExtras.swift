@@ -135,34 +135,18 @@ private struct AppRow: View {
     }
 }
 
-/// Caffeine: one switch, how long, and whether the screen stays on too.
+/// Caffeine on or off.
 struct CaffeineSection: View {
     @ObservedObject private var caffeine = Caffeine.shared
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Label("Caffeine", systemImage: caffeine.isOn ? "cup.and.saucer.fill" : "cup.and.saucer")
-                Spacer()
-                Toggle("Caffeine", isOn: Binding(get: { caffeine.isOn },
-                                                 set: { $0 ? caffeine.start(minutes: nil) : caffeine.stop() }))
-                    .toggleStyle(.switch).labelsHidden()
-                    .help("Stops your Mac from going to sleep on its own. Closing the lid still puts it to sleep.")
-            }
-            HStack {
-                Menu(caffeine.label) {
-                    ForEach(Caffeine.options, id: \.title) { o in
-                        Button(o.title) { caffeine.start(minutes: o.minutes) }
-                    }
-                }
-                .menuStyle(.borderlessButton).fixedSize()
-                .help("Turns Caffeine on for this long")
-                Spacer()
-                Toggle("Keep screen on", isOn: Binding(get: { caffeine.keepScreenOn }, set: { caffeine.setKeepScreenOn($0) }))
-                    .toggleStyle(.checkbox)
-            }
-            .font(.caption)
+        HStack {
+            Label("Caffeine", systemImage: caffeine.isOn ? "cup.and.saucer.fill" : "cup.and.saucer")
+            Spacer()
+            Toggle("Caffeine", isOn: Binding(get: { caffeine.isOn }, set: { caffeine.setOn($0) }))
+                .toggleStyle(.switch).labelsHidden()
         }
+        .help("Keeps your Mac awake and the screen on. Closing the lid still puts it to sleep.")
     }
 }
 
