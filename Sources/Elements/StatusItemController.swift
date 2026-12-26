@@ -33,8 +33,13 @@ final class StatusItemController: NSObject, NSWindowDelegate {
 
         StatsController.shared.$labelItems
             .combineLatest(BluetoothController.shared.$menuBarItems, KeyEngine.shared.$enabled)
+            .combineLatest(ClaudeUsageController.shared.$menuBarItems, Caffeine.shared.$isOn)
+            .map { base, claude, caffeine in
+                let cup = caffeine ? [StatsController.LabelItem(metric: nil, symbol: "cup.and.saucer.fill", text: "")] : []
+                return (cup + claude + base.1 + base.0, base.2)
+            }
             .removeDuplicates { $0 == $1 }
-            .sink { [weak self] stats, battery, enabled in self?.updateImage(items: battery + stats, keyboardOn: enabled) }
+            .sink { [weak self] items, enabled in self?.updateImage(items: items, keyboardOn: enabled) }
             .store(in: &subscriptions)
     }
 
@@ -240,8 +245,8 @@ enum StatusImage {
                 let textSize = text.size(withAttributes: attrs)
                 let sym = symbol(item.symbol)
                 let symSize = sym?.size ?? .zero
-                let symGap: CGFloat = sym == nil ? 0 : 2
-                let textW = max(textSize.width, slot("v." + (item.metric?.rawValue ?? "other"), widest(item.metric), font))
+                let symGap: CGFloat = sym == nil || item.text.isEmpty ? 0 : 2
+                let textW = item.text.isEmpty ? 0 : max(textSize.width, slot("v." + (item.metric?.rawValue ?? "other"), widest(item.metric), font))
                 parts.append((ceil(symSize.width + symGap + textW), { x in
                     sym?.draw(in: NSRect(x: x, y: floor((height - symSize.height) / 2),
                                          width: symSize.width, height: symSize.height))

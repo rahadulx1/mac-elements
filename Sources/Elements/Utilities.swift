@@ -1,47 +1,82 @@
 import AppKit
 import IOKit.pwr_mgt
 
-/// Keeps the Mac (and its display) awake for a while, like `caffeinate -d`.
+/// Caffeine: stops the Mac from going to sleep on its own, like `caffeinate`. Costs nothing while on (a power
+/// assertion, no polling). Always off after a restart. Closing a MacBook's lid still sleeps it.
 @MainActor
-final class KeepAwake: ObservableObject {
-    static let shared = KeepAwake()
+final class Caffeine: ObservableObject {
+    static let shared = Caffeine()
     /// Durations offered in the panel; nil = until turned off.
     static let options: [(title: String, minutes: Int?)] = [("30 minutes", 30), ("1 hour", 60), ("2 hours", 120),
                                                            ("5 hours", 300), ("Until turned off", nil)]
 
     @Published private(set) var isOn = false
     @Published private(set) var until: Date?
-    private var assertion: IOPMAssertionID = 0
+    /// Off: only the Mac stays awake and the screen may turn off.
+    @Published private(set) var keepScreenOn: Bool
+    private static let screenKey = "caffeine.keepScreenOn"
+    private var assertion: IOPMAssertionID?
     private var timer: Timer?
 
-    func start(minutes: Int?) {
-        stop()
-        let reason = "Elements: Keep awake" as CFString
-        guard IOPMAssertionCreateWithName(kIOPMAssertionTypePreventUserIdleDisplaySleep as CFString,
-                                          IOPMAssertionLevel(kIOPMAssertionLevelOn), reason, &assertion) == kIOReturnSuccess else { return }
-        isOn = true
-        if let m = minutes {
-            until = Date().addingTimeInterval(TimeInterval(m * 60))
-            let t = Timer(timeInterval: TimeInterval(m * 60), repeats: false) { [weak self] _ in
-                MainActor.assumeIsolated { self?.stop() }
-            }
-            t.tolerance = 30
-            RunLoop.main.add(t, forMode: .common)
-            timer = t
+    private init() {
+        keepScreenOn = UserDefaults.standard.bool(forKey: Self.screenKey)
+        // Timers stand still while the Mac sleeps (lid closed), so an end time may have passed meanwhile.
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil,
+                                                          queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.scheduleEnd() }
         }
+    }
+
+    func start(minutes: Int?) {
+        guard hold() else { return }
+        until = minutes.map { Date().addingTimeInterval(TimeInterval($0 * 60)) }
+        if !isOn { isOn = true }
+        scheduleEnd()
     }
 
     func stop() {
         timer?.invalidate()
         timer = nil
-        if isOn { IOPMAssertionRelease(assertion) }
-        isOn = false
-        until = nil
+        if let a = assertion { IOPMAssertionRelease(a) }
+        assertion = nil
+        if isOn { isOn = false }
+        if until != nil { until = nil }
+    }
+
+    func setKeepScreenOn(_ on: Bool) {
+        guard on != keepScreenOn else { return }
+        keepScreenOn = on
+        UserDefaults.standard.set(on, forKey: Self.screenKey)
+        if isOn, !hold() { stop() }
+    }
+
+    /// Takes the assertion for the current screen setting, then lets go of the previous one.
+    private func hold() -> Bool {
+        let type = keepScreenOn ? kIOPMAssertionTypePreventUserIdleDisplaySleep : kIOPMAssertionTypePreventUserIdleSystemSleep
+        var new: IOPMAssertionID = 0
+        guard IOPMAssertionCreateWithName(type as CFString, IOPMAssertionLevel(kIOPMAssertionLevelOn),
+                                          "Elements: Caffeine" as CFString, &new) == kIOReturnSuccess else { return false }
+        if let old = assertion { IOPMAssertionRelease(old) }
+        assertion = new
+        return true
+    }
+
+    private func scheduleEnd() {
+        timer?.invalidate()
+        timer = nil
+        guard isOn, let until else { return }
+        let left = until.timeIntervalSinceNow
+        guard left > 0 else { return stop() }
+        let t = Timer(timeInterval: left, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated { self?.stop() }
+        }
+        t.tolerance = 30
+        RunLoop.main.add(t, forMode: .common)
+        timer = t
     }
 
     var label: String {
-        guard isOn else { return "Off" }
-        guard let until else { return "On" }
+        guard let until else { return "Until turned off" }
         let f = DateFormatter()
         f.timeStyle = .short
         return "Until \(f.string(from: until))"

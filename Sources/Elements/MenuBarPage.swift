@@ -5,6 +5,7 @@ import SystemStatsKit
 struct MenuBarPage: View {
     @ObservedObject private var stats = StatsController.shared
     @ObservedObject private var layout = PanelSettings.shared
+    @ObservedObject private var claude = ClaudeUsageController.shared
 
     var body: some View {
         Form {
@@ -22,7 +23,18 @@ struct MenuBarPage: View {
                             .toggleStyle(.switch).labelsHidden().help("Show in the menu bar")
                     }
                 }
-                Picker("Update every", selection: Binding(get: { stats.interval }, set: { stats.setInterval($0) })) {
+                HStack(spacing: 10) {
+                    Image(systemName: "asterisk").frame(width: 22).foregroundStyle(.secondary)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Claude usage").foregroundStyle(claude.showInMenuBar ? .primary : .secondary)
+                        Text("5-hour and weekly limits, checked every 10 minutes through Claude Code.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Toggle("Show", isOn: Binding(get: { claude.showInMenuBar }, set: { claude.setShowInMenuBar($0) }))
+                        .toggleStyle(.switch).labelsHidden().help("Show in the menu bar")
+                }
+                Picker("Update stats every", selection: Binding(get: { stats.interval }, set: { stats.setInterval($0) })) {
                     ForEach(StatsController.intervals, id: \.self) { s in
                         Text(s == 1 ? "1 second" : "\(Int(s)) seconds").tag(s)
                     }

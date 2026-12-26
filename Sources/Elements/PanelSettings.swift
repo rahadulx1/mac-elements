@@ -2,22 +2,26 @@ import SwiftUI
 
 /// A block of the menu bar panel. The panel shows the visible ones in `PanelSettings.order`.
 enum PanelSection: String, CaseIterable, Identifiable {
-    case controls, system, cleaner, bluetooth, utilities, startup
+    case caffeine, claude, controls, system, cleaner, bluetooth, utilities, startup
     var id: String { rawValue }
 
     var title: String {
         switch self {
+        case .caffeine: return "Caffeine (keep the Mac awake)"
+        case .claude: return "Claude usage"
         case .controls: return "Keyboard & mouse toggles"
         case .system: return "System stats"
         case .cleaner: return "Junk cleaner"
         case .bluetooth: return "Bluetooth"
-        case .utilities: return "Utilities (keep awake, desktop icons, clipboard)"
+        case .utilities: return "Utilities (desktop icons, clipboard)"
         case .startup: return "Launch at login"
         }
     }
 
     var symbol: String {
         switch self {
+        case .caffeine: return "cup.and.saucer"
+        case .claude: return "asterisk"
         case .controls: return "switch.2"
         case .system: return "gauge.with.dots.needle.33percent"
         case .cleaner: return "sparkles"
@@ -33,12 +37,12 @@ enum PanelSection: String, CaseIterable, Identifiable {
 
 /// A part inside a panel section that can be switched off on its own. Hidden parts do no work at all.
 enum PanelPart: String, CaseIterable, Identifiable {
-    case statList, graphs, macBattery, topApps, keepAwake, desktopIcons, clipboard
+    case statList, graphs, macBattery, topApps, desktopIcons, clipboard
     var id: String { rawValue }
     var section: PanelSection {
         switch self {
         case .statList, .graphs, .macBattery, .topApps: return .system
-        case .keepAwake, .desktopIcons, .clipboard: return .utilities
+        case .desktopIcons, .clipboard: return .utilities
         }
     }
     var title: String {
@@ -47,7 +51,6 @@ enum PanelPart: String, CaseIterable, Identifiable {
         case .graphs: return "Graphs"
         case .macBattery: return "Mac battery"
         case .topApps: return "Top apps"
-        case .keepAwake: return "Keep awake"
         case .desktopIcons: return "Hide desktop icons"
         case .clipboard: return "Clipboard history"
         }
@@ -101,7 +104,9 @@ enum PanelDensity: String, CaseIterable, Identifiable {
 @MainActor
 final class PanelSettings: ObservableObject {
     static let shared = PanelSettings()
-    static let defaultOrder: [PanelSection] = [.bluetooth, .system, .cleaner, .utilities, .controls, .startup]
+    static let defaultOrder: [PanelSection] = [.caffeine, .claude, .bluetooth, .system, .cleaner, .utilities, .controls, .startup]
+    /// Claude usage runs a check every 10 minutes, so it starts switched off.
+    private static let defaultHidden: Set<PanelSection> = [.claude]
     /// Bumped when `defaultOrder` changes, so a saved order from before is replaced once.
     private static let orderVersion = 2
 
@@ -118,6 +123,8 @@ final class PanelSettings: ObservableObject {
         static let glass = "panel.glass", accent = "panel.accent", density = "panel.density"
         static let legacyBluetoothExpanded = "bluetooth.expanded"
         static let orderVersion = "panel.orderVersion"
+        /// Set once the sections added in 1.3 (Caffeine, Claude usage) got their starting state.
+        static let added13 = "panel.sectionsAdded13"
     }
     private let defaults = UserDefaults.standard
 
@@ -138,6 +145,13 @@ final class PanelSettings: ObservableObject {
         glass = PanelGlass(rawValue: defaults.string(forKey: Keys.glass) ?? "") ?? .regular
         accent = PanelAccent(rawValue: defaults.string(forKey: Keys.accent) ?? "") ?? .system
         density = PanelDensity(rawValue: defaults.string(forKey: Keys.density) ?? "") ?? .standard
+        if !defaults.bool(forKey: Keys.added13) {
+            hidden.formUnion(Self.defaultHidden)
+            // Caffeine used to be the "Keep awake" part of Utilities: keep it off for those who hid it.
+            if (defaults.stringArray(forKey: Keys.hiddenParts) ?? []).contains("keepAwake") { hidden.insert(.caffeine) }
+            defaults.set(hidden.map(\.rawValue).sorted(), forKey: Keys.hidden)
+            defaults.set(true, forKey: Keys.added13)
+        }
     }
 
     /// Saved order with unknown entries dropped, duplicates removed and new sections appended.
@@ -184,13 +198,14 @@ final class PanelSettings: ObservableObject {
 
     func resetLayout() {
         order = Self.defaultOrder
-        hidden = []
+        hidden = Self.defaultHidden
         hiddenParts = []
         collapsed = [.bluetooth]
         glass = .regular
         accent = .system
         density = .standard
-        for k in [Keys.order, Keys.hidden, Keys.collapsed, Keys.hiddenParts] { defaults.removeObject(forKey: k) }
+        defaults.set(hidden.map(\.rawValue).sorted(), forKey: Keys.hidden)
+        for k in [Keys.order, Keys.collapsed, Keys.hiddenParts] { defaults.removeObject(forKey: k) }
         defaults.set(false, forKey: Keys.legacyBluetoothExpanded)
     }
 }

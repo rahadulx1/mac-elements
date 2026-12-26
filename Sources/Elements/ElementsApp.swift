@@ -19,6 +19,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         StatsController.shared.alertsChanged() // alerts can read stats now that notifications are set up
         HotKeys.shared.start()
         UpdateChecker.shared.start()
+        ClaudeUsageController.shared.start()
         if (UserDefaults.standard.string(forKey: "cleaner.schedule") ?? "off") != "off" { CleanerController.shared.startSchedule() }
         _ = ClipboardHistory.shared
         if !UserDefaults.standard.bool(forKey: "didShowWindow") {

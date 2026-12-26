@@ -135,17 +135,46 @@ private struct AppRow: View {
     }
 }
 
-/// Keep awake, hide desktop icons, clipboard history.
+/// Caffeine: one switch, how long, and whether the screen stays on too.
+struct CaffeineSection: View {
+    @ObservedObject private var caffeine = Caffeine.shared
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Label("Caffeine", systemImage: caffeine.isOn ? "cup.and.saucer.fill" : "cup.and.saucer")
+                Spacer()
+                Toggle("Caffeine", isOn: Binding(get: { caffeine.isOn },
+                                                 set: { $0 ? caffeine.start(minutes: nil) : caffeine.stop() }))
+                    .toggleStyle(.switch).labelsHidden()
+                    .help("Stops your Mac from going to sleep on its own. Closing the lid still puts it to sleep.")
+            }
+            HStack {
+                Menu(caffeine.label) {
+                    ForEach(Caffeine.options, id: \.title) { o in
+                        Button(o.title) { caffeine.start(minutes: o.minutes) }
+                    }
+                }
+                .menuStyle(.borderlessButton).fixedSize()
+                .help("Turns Caffeine on for this long")
+                Spacer()
+                Toggle("Keep screen on", isOn: Binding(get: { caffeine.keepScreenOn }, set: { caffeine.setKeepScreenOn($0) }))
+                    .toggleStyle(.checkbox)
+            }
+            .font(.caption)
+        }
+    }
+}
+
+/// Hide desktop icons, clipboard history.
 struct UtilitiesSection: View {
-    @ObservedObject private var awake = KeepAwake.shared
     @ObservedObject private var icons = DesktopIcons.shared
     @ObservedObject private var clip = ClipboardHistory.shared
     @ObservedObject private var layout = PanelSettings.shared
 
     var body: some View {
-        CollapsibleSection(section: .utilities, title: "Utilities", summary: awake.isOn ? "Awake" : "") {
+        CollapsibleSection(section: .utilities, title: "Utilities", summary: "") {
             VStack(alignment: .leading, spacing: 8) {
-                if layout.isShown(.keepAwake) { keepAwake }
                 if layout.isShown(.desktopIcons) {
                     Toggle(isOn: Binding(get: { icons.hidden }, set: { icons.setHidden($0) })) {
                         Label("Hide desktop icons", systemImage: "eye.slash")
@@ -155,23 +184,6 @@ struct UtilitiesSection: View {
                 if layout.isShown(.clipboard) { clipboard }
             }
         }
-    }
-
-    private var keepAwake: some View {
-                HStack {
-                    Label("Keep awake", systemImage: awake.isOn ? "cup.and.saucer.fill" : "cup.and.saucer")
-                    Spacer()
-                    Menu(awake.label) {
-                        ForEach(KeepAwake.options, id: \.title) { o in
-                            Button(o.title) { awake.start(minutes: o.minutes) }
-                        }
-                        if awake.isOn {
-                            Divider()
-                            Button("Turn off") { awake.stop() }
-                        }
-                    }
-                    .menuStyle(.borderlessButton).fixedSize()
-                }
     }
 
     @ViewBuilder private var clipboard: some View {

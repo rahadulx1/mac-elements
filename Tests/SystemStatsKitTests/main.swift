@@ -5,6 +5,7 @@ mathTests()
 networkTests()
 smcTests()
 bluetoothBatteryTests()
+claudeUsageTests()
 liveSamplerTests()
 
 if failures > 0 {

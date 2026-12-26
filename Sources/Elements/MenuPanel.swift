@@ -32,6 +32,8 @@ struct MenuPanel: View {
 
     @ViewBuilder private func view(for s: PanelSection) -> some View {
         switch s {
+        case .caffeine: CaffeineSection()
+        case .claude: ClaudeUsageSection()
         case .controls: ControlsSection()
         case .system: SystemSection()
         case .cleaner: QuickCleanRow(c: CleanerController.shared)
