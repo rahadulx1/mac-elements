@@ -18,6 +18,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         BluetoothController.shared.start()
         StatsController.shared.alertsChanged() // alerts can read stats now that notifications are set up
         HotKeys.shared.start()
+        Caffeine.shared.start()
+        OGCursor.shared.start()
         UpdateChecker.shared.start()
         ClaudeUsageController.shared.start()
         if (UserDefaults.standard.string(forKey: "cleaner.schedule") ?? "off") != "off" { CleanerController.shared.startSchedule() }

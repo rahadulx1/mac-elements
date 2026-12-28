@@ -9,6 +9,7 @@ One small macOS menu bar app that combines:
 - **Junk cleaner.** Finds caches, logs and other files that apps rebuild on their own, and removes the ones you pick. It never asks for a password and never touches system files. It can also run weekly or monthly on its own.
 - **Storage tools.** Large and old files, duplicate files, and an app uninstaller that removes an app with its settings and caches. Everything goes to the Trash.
 - **Caffeine.** One switch in the menu bar panel that stops your Mac from going to sleep.
+- **OG Cursor.** One switch that brings back the macOS Sequoia arrow, text cursor, hands and other pointers on macOS 26 and later.
 - **Claude usage.** Your Claude 5-hour and weekly limits, with the time until each resets, in the panel and the menu bar.
 - **Utilities.** Hide desktop icons, clipboard history, top apps by CPU or memory with Quit, CPU and download graphs, MacBook battery health.
 - **Alerts.** Low Bluetooth battery, a Mac that stays busy or hot, low disk space, and new Elements versions.
@@ -21,7 +22,7 @@ It's native Swift with no dependencies. The universal app is about 4 MB, needs m
 
 ## Install
 
-1. Download `Elements-1.3.1.zip` from the [latest release](https://github.com/rahadulx1/mac-elements/releases/latest).
+1. Download `Elements-1.4.0.zip` from the [latest release](https://github.com/rahadulx1/mac-elements/releases/latest).
 2. Unzip it and move **Elements.app** to your **Applications** folder.
 3. Open it. The app is signed with a local certificate and is **not notarized**, so macOS may refuse the first launch. Either right-click the app and choose **Open**, or run this once in Terminal:
    ```sh
@@ -36,7 +37,7 @@ It's native Swift with no dependencies. The universal app is about 4 MB, needs m
 
 If a permission switch is on but nothing happens, quit Elements, remove it from that list with the minus button, and open the app again.
 
-To check the download, compare `shasum -a 256 Elements-1.3.1.zip` with the `.sha256` file on the release page.
+To check the download, compare `shasum -a 256 Elements-1.4.0.zip` with the `.sha256` file on the release page.
 
 ## Using it
 
@@ -54,7 +55,7 @@ Internet speed is the traffic your Mac is using right now (download and upload),
 
 **Bluetooth** in the panel is collapsed until you click it. It lists the devices you switched on in the Bluetooth page, connected ones first, each with its battery when the device reports one (Magic Mouse, Keyboard and Trackpad instantly; AirPods and other headphones within a minute). Click a device to connect or disconnect it. **Low battery alerts** (on by default, set on the Bluetooth page) send a notification when a connected device reaches 10, 15, 20 or 30%, checked every 5 minutes, once per device until it is charged again. On macOS 26 and later the panel uses the Liquid Glass material.
 
-The **Menu Bar** page sets up the panel: switch each section (Caffeine, Claude usage, Bluetooth, System stats, Junk cleaner, toggles, Launch at login, in that order by default) on or off, move it up or down, and choose whether System and Bluetooth start expanded or folded. **Panel look** picks the background (Glass, Clear glass, Tinted glass, or Frosted), the accent colour of switches and connected devices, and Compact, Standard or Roomy spacing. Changes apply to the panel straight away.
+The **Menu Bar** page sets up the panel: switch each section (Caffeine, OG Cursor, Claude usage, Bluetooth, System stats, Junk cleaner, toggles, Launch at login, in that order by default) on or off, move it up or down, and choose whether System and Bluetooth start expanded or folded. **Panel look** picks the background (Glass, Clear glass, Tinted glass, or Frosted), the accent colour of switches and connected devices, and Compact, Standard or Roomy spacing. Changes apply to the panel straight away.
 
 **Open Elements…** opens the window with seven pages:
 
@@ -69,11 +70,13 @@ The **Menu Bar** page sets up the panel: switch each section (Caffeine, Claude u
 
 The panel's **System** section also shows CPU and download graphs, the MacBook battery (charge, time left, health and cycles) and the top apps by CPU or memory, with **Quit** on hover. **Utilities** in the panel has Hide desktop icons (Finder's own setting) and an optional Clipboard history of the last 20 copied texts. The clipboard history is kept in memory only, items that password managers mark as concealed are skipped, and items are forgotten after 2 hours (30 minutes to 1 day, or never, on the General page). **⌥V** pastes from the history: hold ⌥ and press V again to go to older items (⇧ goes back, Esc cancels), then release ⌥ to paste the highlighted one. Every part of the panel (stats list, graphs, Mac battery, top apps, desktop icons, clipboard) can be switched off on the Menu Bar page; a part that is off does no work.
 
-**Caffeine** is one switch: while it is on, your Mac doesn't go to sleep and the screen stays on. It is always off after Elements restarts, and closing a MacBook's lid still puts it to sleep (changing that needs an admin password).
+**Caffeine** is one switch: while it is on, your Mac doesn't go to sleep and the screen stays on. The switch is remembered: if it was on, it comes back on when Elements starts again (turn on **Launch at login** so that happens after a restart). Closing a MacBook's lid still puts it to sleep (changing that needs an admin password).
+
+**OG Cursor** replaces the system pointers with the ones from macOS Sequoia, and is also remembered. Nothing on disk is changed: macOS forgets replaced pointers when you log out, and Elements puts them back when it starts. Quitting Elements leaves them in place until you log out; switch OG Cursor off first to get the new ones back. A custom pointer colour (System Settings, Accessibility, Display) hides the OG arrow until you click **Reset Color**; the panel tells you when that is the case. Apps that draw their own pointers aren't affected. It uses functions Apple doesn't document, so a macOS update could stop it working. The switch isn't shown before macOS 26, which already has these pointers.
 
 **Claude usage** shows how much of your 5-hour and weekly Claude limits is used and when each resets. It is off by default: switch the panel section on in the Menu Bar page, then tick **Claude usage** in the panel to show the numbers (`30% · 44%`) in the menu bar, like the stats. The panel shows the last result at once; ↻ checks again. It needs [Claude Code](https://code.claude.com) installed and signed in with a Claude plan: Elements asks it for `/usage` every 10 minutes (and just after a limit resets), which uses no tokens, and never reads your login. If Claude can't be reached, Claude Code may answer with numbers from the past hour. Checks pause while the displays sleep, and stop completely when both switches are off.
 
-Everything else costs nothing while idle: top apps and graphs are only read while the panel shows them, the alerts reuse the stats readings (or read only what they need every 30 seconds), battery reads happen every 5 minutes, and shortcuts and auto-connect wait for events.
+Everything else costs nothing while idle: top apps and graphs are only read while the panel shows them, the alerts reuse the stats readings (or read only what they need every 30 seconds), battery reads happen every 5 minutes, OG Cursor checks once a minute that its pointers are still in place, and shortcuts and auto-connect wait for events.
 
 <p align="center">
   <img src="docs/images/lighting.png" alt="Lighting page for the G102 mouse" width="640">
@@ -169,4 +172,5 @@ Quit Elements from the menu bar, delete `Elements.app`, and remove it from the A
 ## Credits
 
 The HID++ byte layout for the mouse follows OpenRGB's `LogitechG203LController` and was checked against a real G102.
+The OG Cursor pictures in `Resources/SequoiaCursors.plist` are Apple's, from the macOS 15 dump in [zFlxw/capes](https://github.com/zFlxw/capes), and are not covered by the MIT license.
 MIT license, see [LICENSE](LICENSE). Not affiliated with Logitech or Apple.

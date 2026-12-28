@@ -150,6 +150,36 @@ struct CaffeineSection: View {
     }
 }
 
+/// The macOS Sequoia pointers on or off, with a note when macOS needs the user's help.
+struct OGCursorSection: View {
+    @ObservedObject private var cursor = OGCursor.shared
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Label("OG Cursor", systemImage: "cursorarrow")
+                Spacer()
+                Toggle("OG Cursor", isOn: Binding(get: { cursor.isOn }, set: { cursor.setOn($0) }))
+                    .toggleStyle(.switch).labelsHidden()
+            }
+            switch cursor.note {
+            case .customColor:
+                Text("A custom pointer colour hides it. Click Reset Color under Pointer.")
+                    .font(.caption2).foregroundStyle(.secondary)
+                Button("Open Settings") { cursor.openPointerSettings() }.font(.caption).buttonStyle(.link)
+            case .logOut:
+                Text("Log out and back in to get the new arrow back.").font(.caption2).foregroundStyle(.secondary)
+            case .failed:
+                Text("This version of macOS doesn't allow changing the cursor.").font(.caption2).foregroundStyle(.secondary)
+            case nil:
+                EmptyView()
+            }
+        }
+        .help("Brings back the arrow, text cursor, hands and other pointers from macOS Sequoia.")
+        .onAppear { cursor.refreshNote() }
+    }
+}
+
 /// Hide desktop icons, clipboard history.
 struct UtilitiesSection: View {
     @ObservedObject private var icons = DesktopIcons.shared

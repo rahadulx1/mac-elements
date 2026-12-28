@@ -2,13 +2,19 @@ import AppKit
 import IOKit.pwr_mgt
 
 /// Caffeine: while on, the Mac doesn't go to sleep on its own and the screen stays on, like `caffeinate -d`.
-/// Costs nothing while on (a power assertion, no polling). Always off after a restart.
+/// Costs nothing while on (a power assertion, no polling). The switch is remembered, so it comes back on after a restart.
 @MainActor
 final class Caffeine: ObservableObject {
     static let shared = Caffeine()
 
     @Published private(set) var isOn = false
     private var assertion: IOPMAssertionID = 0
+    private static let key = "caffeine.on"
+
+    /// Turns it back on if it was on when Elements last ran.
+    func start() {
+        if UserDefaults.standard.bool(forKey: Self.key) { setOn(true) }
+    }
 
     func setOn(_ on: Bool) {
         guard on != isOn else { return }
@@ -20,6 +26,7 @@ final class Caffeine: ObservableObject {
             IOPMAssertionRelease(assertion)
         }
         isOn = on
+        UserDefaults.standard.set(on, forKey: Self.key)
     }
 }
 

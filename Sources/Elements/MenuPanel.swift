@@ -33,6 +33,7 @@ struct MenuPanel: View {
     @ViewBuilder private func view(for s: PanelSection) -> some View {
         switch s {
         case .caffeine: CaffeineSection()
+        case .cursor: OGCursorSection()
         case .claude: ClaudeUsageSection()
         case .controls: ControlsSection()
         case .system: SystemSection()

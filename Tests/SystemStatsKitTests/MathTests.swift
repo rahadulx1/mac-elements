@@ -50,8 +50,12 @@ func liveSamplerTests() {
         expectEqual(s.diskFreeBytes, nil)
         // CPU skipped, then requested: the first reading only sets a baseline, the next has a value.
         _ = sampler.sample([.cpu])
-        Thread.sleep(forTimeInterval: 0.6)
-        let cpu = sampler.sample([.cpu]).cpuPercent ?? -1
+        // The kernel refreshes its CPU counters about once a second, so allow a few tries.
+        var cpu = -1.0
+        for _ in 0..<5 where cpu < 0 {
+            Thread.sleep(forTimeInterval: 0.6)
+            cpu = sampler.sample([.cpu]).cpuPercent ?? -1
+        }
         expect(cpu >= 0 && cpu <= 100, "cpu \(cpu)")
     }
     test("smcRepeatReadsMatch") {

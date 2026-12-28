@@ -2,12 +2,13 @@ import SwiftUI
 
 /// A block of the menu bar panel. The panel shows the visible ones in `PanelSettings.order`.
 enum PanelSection: String, CaseIterable, Identifiable {
-    case caffeine, claude, controls, system, cleaner, bluetooth, utilities, startup
+    case caffeine, cursor, claude, controls, system, cleaner, bluetooth, utilities, startup
     var id: String { rawValue }
 
     var title: String {
         switch self {
         case .caffeine: return "Caffeine (keep the Mac awake)"
+        case .cursor: return "OG Cursor (macOS Sequoia pointers)"
         case .claude: return "Claude usage"
         case .controls: return "Keyboard & mouse toggles"
         case .system: return "System stats"
@@ -21,6 +22,7 @@ enum PanelSection: String, CaseIterable, Identifiable {
     var symbol: String {
         switch self {
         case .caffeine: return "cup.and.saucer"
+        case .cursor: return "cursorarrow"
         case .claude: return "asterisk"
         case .controls: return "switch.2"
         case .system: return "gauge.with.dots.needle.33percent"
@@ -104,7 +106,11 @@ enum PanelDensity: String, CaseIterable, Identifiable {
 @MainActor
 final class PanelSettings: ObservableObject {
     static let shared = PanelSettings()
-    static let defaultOrder: [PanelSection] = [.caffeine, .claude, .bluetooth, .system, .cleaner, .utilities, .controls, .startup]
+    static let defaultOrder: [PanelSection] = {
+        let all: [PanelSection] = [.caffeine, .cursor, .claude, .bluetooth, .system, .cleaner, .utilities, .controls, .startup]
+        // Before macOS 26 the system's own cursors are the OG ones.
+        return all.filter { $0 != .cursor || OGCursor.isUseful }
+    }()
     /// Claude usage runs a check every 10 minutes, so it starts switched off.
     private static let defaultHidden: Set<PanelSection> = [.claude]
     /// Bumped when `defaultOrder` changes, so a saved order from before is replaced once.
@@ -157,7 +163,7 @@ final class PanelSettings: ObservableObject {
     /// Saved order with unknown entries dropped, duplicates removed and new sections appended.
     static func normalized(_ saved: [PanelSection]) -> [PanelSection] {
         var seen = Set<PanelSection>()
-        var out = saved.filter { seen.insert($0).inserted }
+        var out = saved.filter { defaultOrder.contains($0) && seen.insert($0).inserted }
         // A section added in a newer version goes after the one it follows by default.
         for (i, s) in defaultOrder.enumerated() where !seen.contains(s) {
             let after = defaultOrder[..<i].last { out.contains($0) }

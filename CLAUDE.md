@@ -78,7 +78,7 @@ alert are off by default for this reason. Then measure idle CPU before and after
 - Shared state lives in `@MainActor final class X: ObservableObject { static let shared = X() }`. Settings are
   stored in `UserDefaults` (domain `com.local.elements`) with dotted keys such as `panel.order` or `stats.interval`.
 - Timer and notification callbacks hop back with `MainActor.assumeIsolated { ... }`.
-- Pure logic goes in the kits (`SystemStatsKit`, `CleanerKit`, `KeyRemapKit`, `G102Kit`) so it can be tested.
+- Pure logic goes in the kits (`SystemStatsKit`, `CleanerKit`, `KeyRemapKit`, `G102Kit`, `CursorKit`) so it can be tested.
   The `Elements` target is UI and system glue.
 - Notifications go through `Notifier.shared.post(...)`, which does nothing in screenshot mode. Global shortcuts go
   through `HotKeys` (Carbon, no permission needed).
