@@ -29,8 +29,9 @@ private final class FakeSystem: CursorSystem {
         return true
     }
     func unregisterNumbered() {
-        for n in table.keys where n.hasPrefix("com.apple.cursor.") { table[n] = stock[n] }
+        for n in table.keys where n.hasPrefix("com.apple.cursor.") { table[n] = nil }
     }
+    func stock(_ name: String) -> CursorImage? { name.hasPrefix("com.apple.cursor.") ? stock[name] : nil }
     func resetLikeMacOS() { table = stock }
     func width(_ n: String) -> CGFloat? { table[n]?.size.width }
 }
@@ -81,6 +82,7 @@ func cursorSwitcherTests() {
         expect(s.restore())
         expectEqual(sys.width(arrow), 28)
         expectEqual(sys.width(iBeam), 23)
+        // Must be registered again, not just removed: apps already open would show an arrow instead of the hand.
         expectEqual(sys.width(hand), 32)
     }
     test("applying twice doesn't save the replacement as the original") {

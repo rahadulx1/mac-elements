@@ -4,13 +4,15 @@ import AppKit
 public protocol CursorSystem {
     func current(_ name: String) -> CursorImage?
     func register(_ name: String, _ cursor: CursorImage) -> Bool
-    /// Puts back the numbered pointers (`com.apple.cursor.N`). The arrow and text cursor aren't covered.
+    /// Removes the replaced numbered pointers (`com.apple.cursor.N`). The arrow and text cursor aren't covered.
     func unregisterNumbered()
+    /// macOS's own picture for a numbered pointer. Only reliable once the replacement is unregistered.
+    func stock(_ name: String) -> CursorImage?
 }
 
 /// Switches the system pointers to another set and back.
 ///
-/// macOS can restore the numbered pointers itself, but not the arrow and text cursor, so a copy of those two is
+/// macOS can supply its own numbered pointers again, but not the arrow and text cursor, so a copy of those two is
 /// saved before they are replaced.
 public struct CursorSwitcher {
     /// The arrow and text cursor go by several names; macOS 27 draws from the "S" ones.
@@ -49,6 +51,11 @@ public struct CursorSwitcher {
     public func restore() -> Bool {
         let originals = (try? Data(contentsOf: backup)).flatMap(CursorSet.init(data:)) ?? CursorSet()
         system.unregisterNumbered()
+        // Apps register a numbered pointer once, the first time they use it. Those already open would show an arrow
+        // instead of the hand, so macOS's own pictures are put back for them.
+        for name in set.cursors.keys where Self.aliases[name] == nil {
+            if let own = system.stock(name) { _ = system.register(name, own) }
+        }
         return Self.aliases.keys.sorted().reduce(true) { ok, name in
             guard let now = system.current(name), let ours = set.cursors[name], now.hasSameShape(as: ours) else { return ok }
             guard let original = originals.cursors[name] else { return false }

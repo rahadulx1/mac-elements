@@ -10,11 +10,15 @@ public struct WindowServerCursors: CursorSystem {
                                              UnsafeMutablePointer<CGPoint>, UnsafeMutablePointer<Int>,
                                              UnsafeMutablePointer<CGFloat>,
                                              UnsafeMutablePointer<Unmanaged<CFArray>?>) -> Int32
+    private typealias CopyStock = @convention(c) (Int32, Int32, UnsafeMutablePointer<Unmanaged<CFArray>?>,
+                                                  UnsafeMutablePointer<CGSize>, UnsafeMutablePointer<CGPoint>,
+                                                  UnsafeMutablePointer<Int>, UnsafeMutablePointer<CGFloat>) -> Int32
     private typealias UnregisterAll = @convention(c) (Int32) -> Int32
 
     private let connection: Int32
     private let registerImages: Register
     private let copyImages: Copy
+    private let copyStock: CopyStock
     private let unregisterAll: UnregisterAll
 
     public init?() {
@@ -24,10 +28,12 @@ public struct WindowServerCursors: CursorSystem {
         guard let main = find("CGSMainConnectionID", Connection.self),
               let register = find("CGSRegisterCursorWithImages", Register.self),
               let copy = find("CGSCopyRegisteredCursorImages", Copy.self),
+              let copyStock = find("CoreCursorCopyImages", CopyStock.self),
               let unregister = find("CoreCursorUnregisterAll", UnregisterAll.self) else { return nil }
         connection = main()
         registerImages = register
         copyImages = copy
+        self.copyStock = copyStock
         unregisterAll = unregister
     }
 
@@ -43,6 +49,16 @@ public struct WindowServerCursors: CursorSystem {
         var seed: Int32 = 0
         return registerImages(connection, name, true, true, c.size, c.hotSpot, c.frames, CGFloat(c.frameDuration),
                               c.images as CFArray, &seed) == 0
+    }
+
+    public func stock(_ name: String) -> CursorImage? {
+        let prefix = "com.apple.cursor."
+        guard name.hasPrefix(prefix), let number = Int32(name.dropFirst(prefix.count)) else { return nil }
+        var size = CGSize.zero, hotSpot = CGPoint.zero, frames = 0, duration: CGFloat = 0
+        var array: Unmanaged<CFArray>?
+        let error = copyStock(connection, number, &array, &size, &hotSpot, &frames, &duration)
+        guard let images = array?.takeRetainedValue() as? [CGImage], error == 0, !images.isEmpty else { return nil }
+        return CursorImage(size: size, hotSpot: hotSpot, frames: frames, frameDuration: Double(duration), images: images)
     }
 
     public func unregisterNumbered() { _ = unregisterAll(connection) }
